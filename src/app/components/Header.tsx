@@ -3,7 +3,6 @@ import {
   ChevronLeft,
   ChevronRight,
   ChevronDown,
-  Printer,
   Send,
   AlertCircle,
   AlertTriangle,
@@ -20,6 +19,7 @@ import {
   BarChart3,
   ArrowLeftRight,
   Target,
+  RefreshCw,
 } from "lucide-react";
 
 import type { Department } from "./WeeklyTable";
@@ -83,6 +83,8 @@ interface HeaderProps {
   onFocusModeToggle?: () => void;
   /** Whether showing fact mode (for summary metrics) */
   isFact?: boolean;
+  /** Optional refresh callback — triggers re-fetch of metrics */
+  onRefresh?: () => void;
 }
 
 export function Header({
@@ -114,6 +116,7 @@ export function Header({
   isFocusMode = false,
   onFocusModeToggle,
   isFact = false,
+  onRefresh,
 }: HeaderProps) {
   const [deptDropdownOpen, setDeptDropdownOpen] = useState(false);
   const deptDropdownRef = useRef<HTMLDivElement>(null);
@@ -207,6 +210,12 @@ export function Header({
   };
   const statusCfg = STATUS_CONFIG[status];
   const StatusIcon = statusCfg.icon;
+
+  // Aggregated dept approval progress (shown only in "Всі відділи" mode)
+  const deptApprovalSummary = !focusedDeptId && departments.length > 0 ? (() => {
+    const approvedCount = departments.filter(d => d.scheduleStatus === "approved").length;
+    return { approved: approvedCount, total: departments.length };
+  })() : null;
 
   // ── Summary metrics (merged from ScheduleSummaryBar) ──────────────────
   const summaryMetrics = (() => {
@@ -543,65 +552,50 @@ export function Header({
         )}
       </div>
 
-      {/* 5. Plan / Fact toggle */}
-      <div className="flex items-center rounded-[var(--radius)] border border-[var(--border)] overflow-hidden">
-        {(["plan", "fact"] as const).map((mode) => (
-          <button
-            key={mode}
-            onClick={() => onPlanFactChange(mode)}
-            className="px-3 py-1.5 transition-colors"
-            style={{
-              fontSize: "var(--text-sm)",
-              fontWeight: "var(--font-weight-medium)",
-              backgroundColor: planFact === mode ? "var(--secondary)" : "var(--input-background)",
-              color: planFact === mode ? "var(--secondary-foreground)" : "var(--muted-foreground)",
-            }}
-          >
-            {mode === "plan" ? "План" : "Факт"}
-          </button>
-        ))}
-      </div>
+      {/* 5. Plan / Fact toggle — hidden for now */}
 
       {/* Spacer */}
       <div className="flex-1" />
 
-      {/* 7. Schedule status indicator */}
-      <div
-        className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-[var(--radius)]"
-        style={{ backgroundColor: statusCfg.bg }}
-        title={statusCfg.desc}
-      >
-        <StatusIcon size={14} style={{ color: statusCfg.color }} />
-        <span style={{ fontSize: "var(--text-sm)", fontWeight: "var(--font-weight-semibold)" as any, color: statusCfg.color }}>
-          {statusCfg.label}
-        </span>
-      </div>
-
-      {/* 8. Lifecycle action buttons */}
-      {status === "draft" && (
-        <button
-          className="flex items-center gap-1.5 px-4 py-1.5 rounded-[var(--radius)] hover:opacity-90 transition-opacity"
-          style={{ backgroundColor: "var(--foreground)" }}
-          onClick={handlePublishClick}
-        >
-          <Send size={14} style={{ color: "var(--background)" }} />
-          <span style={{ fontSize: "var(--text-sm)", fontWeight: "var(--font-weight-semibold)" as any, color: "var(--background)" }}>
-            Відправити
-          </span>
-        </button>
-      )}
-
-      {status === "published" && (
-        <button
-          className="flex items-center gap-1.5 px-3 py-1.5 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--input-background)] hover:bg-[var(--muted)] transition-colors"
-          onClick={handleReturnToDraft}
-        >
-          <RotateCcw size={14} style={{ color: "var(--muted-foreground)" }} />
-          <span style={{ fontSize: "var(--text-sm)", fontWeight: "var(--font-weight-medium)" as any, color: "var(--foreground)" }}>
-            Повернути до чернетки
-          </span>
-        </button>
-      )}
+      {/* 7 + 8. Right-side actions — mode-specific */}
+      {focusedDeptId ? (
+        /* ── Single-department mode: status + lifecycle actions + refresh ── */
+        <>
+          <div
+            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-[var(--radius)]"
+            style={{ backgroundColor: statusCfg.bg }}
+            title={statusCfg.desc}
+          >
+            <StatusIcon size={14} style={{ color: statusCfg.color }} />
+            <span style={{ fontSize: "var(--text-sm)", fontWeight: "var(--font-weight-semibold)" as any, color: statusCfg.color }}>
+              {statusCfg.label}
+            </span>
+          </div>
+          {status === "draft" && (
+            <button
+              className="flex items-center gap-1.5 px-4 py-1.5 rounded-[var(--radius)] hover:opacity-90 transition-opacity"
+              style={{ backgroundColor: "var(--foreground)" }}
+              onClick={handlePublishClick}
+            >
+              <Send size={14} style={{ color: "var(--background)" }} />
+              <span style={{ fontSize: "var(--text-sm)", fontWeight: "var(--font-weight-semibold)" as any, color: "var(--background)" }}>
+                Відправити
+              </span>
+            </button>
+          )}
+          {status === "published" && (
+            <button
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--input-background)] hover:bg-[var(--muted)] transition-colors"
+              onClick={handleReturnToDraft}
+            >
+              <RotateCcw size={14} style={{ color: "var(--muted-foreground)" }} />
+              <span style={{ fontSize: "var(--text-sm)", fontWeight: "var(--font-weight-medium)" as any, color: "var(--foreground)" }}>
+                Повернути до чернетки
+              </span>
+            </button>
+          )}
+        </>
+      ) : null}
       </div>
 
       {/* ── Row 2: Metrics + Secondary Tools ── */}
@@ -615,13 +609,13 @@ export function Header({
             <div className="flex items-center gap-1.5" title="Прогноз / Графік годин та покриття">
               <BarChart3 size={13} style={{ color: "var(--muted-foreground)" }} />
               <span style={{ fontSize: "var(--text-sm)", fontWeight: "var(--font-weight-normal)", color: "var(--muted-foreground)", whiteSpace: "nowrap" }}>
-                Прогноз
+                Прогноз / Графік
               </span>
               <span style={{ fontSize: "var(--text-sm)", fontWeight: "var(--font-weight-semibold)", color: "var(--foreground)", whiteSpace: "nowrap" }}>
                 {summaryMetrics.totalForecast}г
               </span>
               <span style={{ fontSize: "var(--text-sm)", fontWeight: "var(--font-weight-normal)", color: "var(--muted-foreground)", whiteSpace: "nowrap" }}>
-                / Графік
+                /
               </span>
               <span style={{ fontSize: "var(--text-sm)", fontWeight: "var(--font-weight-semibold)", color: "var(--foreground)", whiteSpace: "nowrap" }}>
                 {summaryMetrics.totalScheduled}г
@@ -652,6 +646,16 @@ export function Header({
                 </span>
                 <span style={{ fontSize: "var(--text-sm)", fontWeight: "var(--font-weight-semibold)", color: "var(--foreground)" }}>
                   {summaryMetrics.exchangeCount}
+                </span>
+              </div>
+            )}
+            {deptApprovalSummary && (
+              <div className="flex items-center gap-1.5" title={`Затверджено відділів: ${deptApprovalSummary.approved} з ${deptApprovalSummary.total}`}>
+                <span style={{ fontSize: "var(--text-sm)", fontWeight: "var(--font-weight-normal)", color: "var(--muted-foreground)", whiteSpace: "nowrap" }}>
+                  Відділи:
+                </span>
+                <span style={{ fontSize: "var(--text-sm)", fontWeight: "var(--font-weight-semibold)", color: "var(--foreground)", whiteSpace: "nowrap" }}>
+                  {deptApprovalSummary.approved}/{deptApprovalSummary.total} затверджено
                 </span>
               </div>
             )}
@@ -735,12 +739,23 @@ export function Header({
           </div>
         )}
 
-        {/* 6. Print — icon only */}
         <button
-          className="flex items-center justify-center p-1.5 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--input-background)] hover:bg-[var(--muted)] transition-colors"
-          title="Друк"
+          onClick={onRefresh}
+          className="flex items-center justify-center p-1.5 rounded-[var(--radius)] transition-colors"
+          style={{
+            backgroundColor: "var(--input-background)",
+            border: "1px solid color-mix(in srgb, var(--border) 72%, transparent)",
+          }}
+          title="Оновити"
+          aria-label="Оновити"
+          onMouseEnter={(e) => {
+            e.currentTarget.style.backgroundColor = "var(--muted)";
+          }}
+          onMouseLeave={(e) => {
+            e.currentTarget.style.backgroundColor = "var(--input-background)";
+          }}
         >
-          <Printer size={16} style={{ color: "var(--muted-foreground)" }} />
+          <RefreshCw size={16} style={{ color: "var(--muted-foreground)" }} />
         </button>
 
         {/* Focus mode toggle */}
@@ -749,10 +764,18 @@ export function Header({
             onClick={onFocusModeToggle}
             className="flex items-center justify-center p-1.5 rounded-[var(--radius)] transition-colors"
             style={{
-              backgroundColor: isFocusMode ? "var(--primary-alpha-10)" : "transparent",
-              border: isFocusMode ? "1px solid var(--primary-alpha-25)" : "1px solid transparent",
+              backgroundColor: isFocusMode ? "var(--primary-alpha-10)" : "var(--input-background)",
+              border: isFocusMode
+                ? "1px solid var(--primary-alpha-25)"
+                : "1px solid color-mix(in srgb, var(--border) 72%, transparent)",
             }}
             title={isFocusMode ? "Вийти з режиму фокусу (Esc)" : "Режим фокусу — приховати навігацію"}
+            onMouseEnter={(e) => {
+              if (!isFocusMode) e.currentTarget.style.backgroundColor = "var(--muted)";
+            }}
+            onMouseLeave={(e) => {
+              if (!isFocusMode) e.currentTarget.style.backgroundColor = "var(--input-background)";
+            }}
           >
             {isFocusMode ? (
               <Minimize2 size={16} style={{ color: "var(--primary)" }} />

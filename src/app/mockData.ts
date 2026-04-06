@@ -60,6 +60,7 @@ export const MOCK_DEPARTMENTS: Department[] = [
   {
     id: "dept-vypichka",
     name: "Відділ випічки",
+    scheduleStatus: "draft" as const,
     openShifts: [
       {
         id: "os-v1",
@@ -159,6 +160,7 @@ export const MOCK_DEPARTMENTS: Department[] = [
   {
     id: "dept-kasa",
     name: "Відділ каса",
+    scheduleStatus: "pending" as const,
     openShifts: [
       {
         id: "os-k1",
@@ -227,6 +229,7 @@ export const MOCK_DEPARTMENTS: Department[] = [
   {
     id: "dept-kulinaria",
     name: "Відділ кулінарії",
+    scheduleStatus: "approved" as const,
     openShifts: [],
     employees: [
       {
@@ -318,6 +321,7 @@ export const MOCK_DEPARTMENTS: Department[] = [
   {
     id: "dept-svizhi",
     name: "Відділ свіжих продуктів",
+    scheduleStatus: "approved" as const,
     openShifts: [
       {
         id: "os-sp1",
@@ -417,6 +421,7 @@ export const MOCK_DEPARTMENTS: Department[] = [
   {
     id: "dept-tovarnyj",
     name: "Відділ товарний",
+    scheduleStatus: "revised" as const,
     openShifts: [
       {
         id: "os-tz1",
@@ -541,6 +546,7 @@ export const MOCK_DEPARTMENTS: Department[] = [
   {
     id: "dept-ohorona",
     name: "Відділ охорони",
+    scheduleStatus: "draft" as const,
     openShifts: [],
     employees: [
       {
@@ -599,6 +605,7 @@ export const MOCK_DEPARTMENTS: Department[] = [
   {
     id: "dept-myaso",
     name: "М\u02BCясний відділ",
+    scheduleStatus: "pending" as const,
     openShifts: [],
     employees: [
       {

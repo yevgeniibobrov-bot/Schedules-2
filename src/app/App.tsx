@@ -1448,6 +1448,7 @@ export default function App() {
                 issueEmployeeIds={issueEmployeeIds}
                 issueDeptIds={issueDeptIds}
                 readOnly={isReadOnly}
+                focusedDeptId={focusedDeptId}
               />
             ) : (
               <DayView

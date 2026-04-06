@@ -1375,10 +1375,7 @@ export function PlanningDrawer({
       {/* Body */}
       <div className="flex-1 overflow-y-auto p-4 flex flex-col gap-5">
 
-        {/* ═══ Type Switch (Shift / Absence) ═══════════════════════ */}
-        {isShiftOrCreate && (
-          <TypeSwitch value={typeMode} onChange={setTypeMode} />
-        )}
+        {/* ═══ Type Switch (Shift / Absence) — hidden for now ══════ */}
 
         {/* ═══ Shift Status Summary Card ═══════════════════════════ */}
         {isShiftOrCreate && typeMode === "shift" && (() => {

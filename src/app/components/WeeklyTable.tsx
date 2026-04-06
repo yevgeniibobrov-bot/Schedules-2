@@ -67,12 +67,16 @@ export interface ResourceControl {
   subUnits: SubUnitResource[];
 }
 
+export type DeptScheduleStatus = "draft" | "pending" | "approved" | "revised";
+
 export interface Department {
   id: string;
   name: string;
   employees: Employee[];
   openShifts: OpenShift[];
   resourceControl?: ResourceControl;
+  /** Per-department schedule lifecycle status */
+  scheduleStatus?: DeptScheduleStatus;
 }
 
 // ── Minor badge with hover tooltip ─────────────────────────────────────
@@ -738,6 +742,7 @@ function ResourcePopover({ dept, rc, dayIndex, dayLabel, days, isFact, onClose, 
   const eff = computeEfficiency(dept, dayIndex);
   const effColor = eff.status === "ok" ? "var(--success)" : eff.status === "warn" ? "var(--chart-3)" : "var(--destructive)";
   const effBadgeBg = eff.status === "ok" ? "var(--success-alpha-12)" : eff.status === "warn" ? "var(--warning-alpha-10)" : "var(--destructive-alpha-10)";
+  const effStatusLabel = eff.status === "ok" ? "OK" : eff.status === "warn" ? "Увага" : "Проблема";
 
   // Combined overall status — coverage is the ONLY driver for the banner.
   // Efficiency is informational only and does NOT affect the banner status.
@@ -767,72 +772,82 @@ function ResourcePopover({ dept, rc, dayIndex, dayLabel, days, isFact, onClose, 
     <div
       ref={ref}
       className="fixed z-50 rounded-[var(--radius)] border border-[var(--border)] overflow-hidden"
-      style={{ top, left, width: 280, backgroundColor: "var(--popover)", boxShadow: "var(--elevation-md)" }}
+      style={{ top, left, width: 290, backgroundColor: "var(--popover)", boxShadow: "var(--elevation-md)" }}
       onMouseEnter={onMouseEnter}
       onMouseLeave={onMouseLeave}
     >
-      {/* ── Header ── */}
+      {/* ── Header: dept name + close ── */}
       <div className="flex items-center justify-between px-3 py-1.5 border-b border-[var(--border)]" style={{ backgroundColor: "var(--muted)" }}>
-        <div className="flex items-center gap-1.5 min-w-0">
-          <span style={{ fontSize: "var(--text-xs)", fontWeight: "var(--font-weight-semibold)" as any, color: "var(--foreground)", whiteSpace: "nowrap" }}>
-            {dayLabel}
-          </span>
-          <span style={{ fontSize: "var(--text-2xs)", color: "var(--muted-foreground)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-            {dept.name}
-          </span>
-        </div>
-        <button onClick={onClose} className="p-0.5 rounded-[var(--radius-sm)] hover:bg-[var(--border)] transition-colors flex-shrink-0">
-          <X size={13} style={{ color: "var(--muted-foreground)" }} />
+        <span style={{ fontSize: "var(--text-sm)", fontWeight: "var(--font-weight-semibold)" as any, color: "var(--foreground)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+          {dept.name}
+        </span>
+        <button onClick={onClose} className="p-0.5 rounded-[var(--radius-sm)] hover:bg-[var(--border)] transition-colors flex-shrink-0 ml-2">
+          <X size={14} style={{ color: "var(--muted-foreground)" }} />
         </button>
       </div>
 
-      {/* ── Status + badges in one row ── */}
-      <div style={{ padding: "7px 12px", borderBottom: "1px solid var(--border)", display: "flex", alignItems: "center", gap: 6 }}>
-        {combined === "ok"
-          ? <CheckCircle2 size={12} style={{ color: combinedColor, flexShrink: 0 }} />
-          : combined === "warning"
-            ? <AlertTriangle size={12} style={{ color: combinedColor, flexShrink: 0 }} />
-            : <CircleAlert size={12} style={{ color: combinedColor, flexShrink: 0 }} />
-        }
-        <span style={{ fontSize: "var(--text-xs)", fontWeight: "var(--font-weight-semibold)" as any, color: combinedColor }}>
-          {combinedText}
-        </span>
-        <div style={{ marginLeft: "auto", display: "flex", gap: 5, flexShrink: 0 }}>
-          <span className="px-1.5 py-px rounded-full" style={{ fontSize: "var(--text-2xs)", fontWeight: "var(--font-weight-semibold)" as any, color: effColor, backgroundColor: effBadgeBg, whiteSpace: "nowrap" }}>
-            Ефект. {eff.efficiency}%
+      {/* ── Day label + metric chips ── */}
+      <div style={{ padding: "5px 12px", borderBottom: "1px solid var(--border)" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          <span style={{ fontSize: "var(--text-xs)", fontWeight: "var(--font-weight-medium)" as any, color: "var(--foreground)" }}>
+            {dayLabel}
           </span>
-          <span className="px-1.5 py-px rounded-full" style={{ fontSize: "var(--text-2xs)", fontWeight: "var(--font-weight-semibold)" as any, color: coverageColor, backgroundColor: coverageBadgeBg, whiteSpace: "nowrap" }}>
-            Покриття {coveragePct}%
-          </span>
+          <div style={{ marginLeft: "auto", display: "flex", gap: 4, flexShrink: 0 }}>
+            <span className="px-1.5 py-px rounded-full" style={{ fontSize: "var(--text-2xs)", fontWeight: "var(--font-weight-medium)" as any, color: coverageColor, backgroundColor: coverageBadgeBg, whiteSpace: "nowrap" }}>
+              Покриття {coveragePct}%
+            </span>
+            <span className="px-1.5 py-px rounded-full" style={{ fontSize: "var(--text-2xs)", fontWeight: "var(--font-weight-medium)" as any, color: effColor, backgroundColor: effBadgeBg, whiteSpace: "nowrap" }}>
+              Ефективність {eff.efficiency}%
+            </span>
+          </div>
         </div>
+        {eff.status !== "ok" && (
+          <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 2 }}>
+            <span style={{ fontSize: 9, color: "var(--chart-3)", lineHeight: 1.2 }}>
+              Є перекоси по годинах
+            </span>
+          </div>
+        )}
       </div>
 
-      {/* ── Coverage totals ── */}
-      <div style={{ padding: "6px 12px", borderBottom: "1px solid var(--border)", display: "flex", gap: 12, flexWrap: "wrap" }}>
-        <span style={{ fontSize: "var(--text-2xs)", color: "var(--muted-foreground)" }}>
-          Прогноз: <span style={{ fontWeight: "var(--font-weight-semibold)" as any, color: "var(--foreground)" }}>{deptMetrics.forecast}г</span>
+      {/* ── Summary totals ── */}
+      <div style={{ padding: "5px 12px", borderBottom: "1px solid var(--border)", display: "flex", gap: 12, alignItems: "baseline" }}>
+        <span style={{ fontSize: "var(--text-xs)", color: "var(--muted-foreground)" }}>
+          Прогноз: <span style={{ fontWeight: "var(--font-weight-medium)" as any, color: "var(--foreground)" }}>{deptMetrics.forecast}г</span>
         </span>
-        <span style={{ fontSize: "var(--text-2xs)", color: "var(--muted-foreground)" }}>
-          {planLabel}: <span style={{ fontWeight: "var(--font-weight-semibold)" as any, color: "var(--foreground)" }}>{deptMetrics.scheduled}г</span>
+        <span style={{ fontSize: "var(--text-xs)", color: "var(--muted-foreground)" }}>
+          {planLabel}: <span style={{ fontWeight: "var(--font-weight-medium)" as any, color: "var(--foreground)" }}>{deptMetrics.scheduled}г</span>
         </span>
-        <span style={{ fontSize: "var(--text-2xs)", color: "var(--muted-foreground)" }}>
-          Різн.: <span style={{ fontWeight: "var(--font-weight-semibold)" as any, color: deltaColor(deptMetrics.delta) }}>{fmtDelta(deptMetrics.delta)}</span>
+        <span style={{ fontSize: "var(--text-xs)", color: "var(--muted-foreground)" }}>
+          Різн.: <span style={{ fontWeight: "var(--font-weight-medium)" as any, color: deltaColor(deptMetrics.delta) }}>{fmtDelta(deptMetrics.delta)}</span>
         </span>
       </div>
 
-      {/* ── Sub-unit breakdown (no column headers) ── */}
+      {/* ── Sub-unit breakdown with column headers ── */}
       {rc.subUnits.length > 0 && (
-        <div style={{ maxHeight: 150, overflowY: "auto", padding: "4px 12px 6px" }}>
+        <div style={{ maxHeight: 180, overflowY: "auto", padding: "0 12px 4px" }}>
+          {/* Column headers */}
+          <div className="flex items-center" style={{ padding: "4px 0 3px", borderBottom: "1px solid var(--border)" }}>
+            <span className="flex-1" style={{ fontSize: "var(--text-2xs)", color: "var(--muted-foreground)", fontWeight: "var(--font-weight-medium)" as any }}>
+              Дільниця
+            </span>
+            <div className="flex flex-shrink-0" style={{ width: 126 }}>
+              <span className="w-[42px] text-right" style={{ fontSize: "var(--text-2xs)", color: "var(--muted-foreground)", fontWeight: "var(--font-weight-medium)" as any }}>Прогн.</span>
+              <span className="w-[42px] text-right" style={{ fontSize: "var(--text-2xs)", color: "var(--muted-foreground)", fontWeight: "var(--font-weight-medium)" as any }}>{planLabel}</span>
+              <span className="w-[42px] text-right" style={{ fontSize: "var(--text-2xs)", color: "var(--muted-foreground)", fontWeight: "var(--font-weight-medium)" as any }}>Різн.</span>
+            </div>
+          </div>
+          {/* Data rows */}
           {rc.subUnits.map((su) => {
             const m = computeMetrics(su);
             return (
-              <div key={su.name} className="flex items-center py-0.5 rounded-[var(--radius-sm)]" style={{ backgroundColor: heatmapBg(m.delta) }}>
+              <div key={su.name} className="flex items-center rounded-[var(--radius-sm)]" style={{ backgroundColor: heatmapBg(m.delta), padding: "6px 0" }}>
                 <span className="flex-1 truncate" style={{ fontSize: "var(--text-xs)", color: "var(--foreground)" }}>
                   {su.name}
                 </span>
-                <div className="flex flex-shrink-0" style={{ width: 118 }}>
-                  <span className="w-[34px] text-right" style={{ fontSize: "var(--text-xs)", color: "var(--muted-foreground)" }}>{m.forecast}г</span>
-                  <span className="w-[38px] text-right" style={{ fontSize: "var(--text-xs)", fontWeight: "var(--font-weight-medium)", color: "var(--foreground)" }}>{m.scheduled}г</span>
+                <div className="flex flex-shrink-0" style={{ width: 126 }}>
+                  <span className="w-[42px] text-right" style={{ fontSize: "var(--text-xs)", color: "var(--muted-foreground)" }}>{m.forecast}г</span>
+                  <span className="w-[42px] text-right" style={{ fontSize: "var(--text-xs)", fontWeight: "var(--font-weight-medium)", color: "var(--foreground)" }}>{m.scheduled}г</span>
                   <span className="w-[42px] text-right" style={{ fontSize: "var(--text-xs)", fontWeight: "var(--font-weight-semibold)", color: deltaColor(m.delta) }}>
                     {fmtDelta(m.delta)}
                   </span>
@@ -840,24 +855,6 @@ function ResourcePopover({ dept, rc, dayIndex, dayLabel, days, isFact, onClose, 
               </div>
             );
           })}
-        </div>
-      )}
-
-      {/* ── Create open shift CTA ── */}
-      {coverageStatus !== "ok" && onCreateOpenShift && (
-        <div style={{ padding: "6px 12px 8px", borderTop: rc.subUnits.length > 0 ? "1px solid var(--border)" : undefined }}>
-          <button
-            onClick={() => { onCreateOpenShift(dept.id, dayIndex); onClose(); }}
-            style={{
-              display: "block", width: "100%", textAlign: "center",
-              fontSize: "var(--text-xs)", fontWeight: "var(--font-weight-medium)" as any,
-              color: "var(--primary)", backgroundColor: "var(--primary-alpha-5)",
-              border: "1px solid var(--primary-alpha-25)", borderRadius: "var(--radius-sm)",
-              padding: "4px 12px", cursor: "pointer",
-            }}
-          >
-            Створити відкриту зміну
-          </button>
         </div>
       )}
 
@@ -997,6 +994,8 @@ interface WeeklyTableProps {
   issueDeptIds?: Set<string>;
   /** Whether the schedule is in read-only mode (pending/approved) */
   readOnly?: boolean;
+  /** Currently focused department id (null = Всі відділи) */
+  focusedDeptId?: string | null;
 }
 
 export function WeeklyTable({
@@ -1005,7 +1004,7 @@ export function WeeklyTable({
   onOpenShiftClick, onOpenShiftEmptyCellClick, onEmptyCellContextMenu, selectedShiftId,
   planFact = "plan", focusedSubUnit = null,
   issuesFilterActive = false, issueEmployeeIds, issueDeptIds,
-  readOnly = false,
+  readOnly = false, focusedDeptId = null,
 }: WeeklyTableProps) {
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const isFact = planFact === "fact";
@@ -1239,10 +1238,17 @@ export function WeeklyTable({
             const value = isFact ? (dayData.actual ?? dayData.scheduled) : dayData.scheduled;
             const ratio = value / dayData.forecast;
             const dayOpenShifts = dept.openShifts.filter((os) => os.dayIndex === di).length;
-            // Dot = coverage only. Efficiency is secondary info shown in the popover.
-            if (ratio >= 1 && dayOpenShifts === 0) return "ok" as const;
-            if (ratio >= 0.8) return "warning" as const;  // only 80%+ gets orange, below is red
-            return "critical" as const;
+            // Coverage status
+            let coverageStatus: "ok" | "warning" | "critical" = "ok";
+            if (ratio >= 1 && dayOpenShifts === 0) coverageStatus = "ok";
+            else if (ratio >= 0.8) coverageStatus = "warning";
+            else coverageStatus = "critical";
+            // Worst-case: if efficiency has hourly skews, don't show green
+            if (coverageStatus === "ok") {
+              const dayEff = computeEfficiency(dept, di);
+              if (dayEff.status !== "ok") coverageStatus = "warning";
+            }
+            return coverageStatus;
           });
 
           return (
@@ -1264,55 +1270,93 @@ export function WeeklyTable({
                     paddingLeft: 10, paddingRight: 12, paddingTop: 8, paddingBottom: 8,
                   }}
                 >
-                  <div className="flex items-center gap-1.5" style={{ minWidth: 0 }}>
-                    {isCollapsed ? (
-                      <ChevronRight size={14} style={{ color: "var(--foreground)", flexShrink: 0 }} />
-                    ) : (
-                      <ChevronDown size={14} style={{ color: "var(--foreground)", flexShrink: 0 }} />
-                    )}
-                    <span
-                      className="truncate"
-                      style={{ fontSize: "var(--text-sm)", fontWeight: "var(--font-weight-semibold)", color: "var(--foreground)" }}
-                    >
-                      {dept.name}
-                    </span>
-                    <span
-                      className="px-1.5 py-px rounded-full shrink-0"
-                      style={{ fontSize: "var(--text-2xs)", fontWeight: "var(--font-weight-medium)", color: "var(--muted-foreground)", backgroundColor: "var(--border)" }}
-                      onMouseEnter={(e) => showTooltip(e.currentTarget, [`Працівників у відділі: ${dept.employees.length}`])}
-                      onMouseLeave={hideTooltip}
-                    >
-                      {dept.employees.length}
-                    </span>
-                    {deptIssueCount > 0 && (
-                      <span
-                        className="inline-flex items-center gap-0.5 px-1.5 py-px rounded-full shrink-0"
-                        style={{ fontSize: "var(--text-2xs)", fontWeight: "var(--font-weight-semibold)", color: "var(--destructive)", backgroundColor: "var(--destructive-alpha-10)" }}
-                        onMouseEnter={(e) => showTooltip(e.currentTarget, [`Проблеми: ${deptIssueCount}`, "Конфлікти, перевищення норм або порушення"])}
-                        onMouseLeave={hideTooltip}
-                      >
-                        <AlertTriangle size={10} />
-                        {deptIssueCount}
-                      </span>
-                    )}
-                    {exchangeCount > 0 && (
-                      <span
-                        className="inline-flex items-center gap-0.5 px-1.5 py-px rounded-full shrink-0"
-                        style={{ fontSize: "var(--text-2xs)", fontWeight: "var(--font-weight-semibold)", color: "var(--chart-5)", backgroundColor: "var(--purple-alpha-12)" }}
-                        onMouseEnter={(e) => showTooltip(e.currentTarget, [`Зміни на біржі: ${exchangeCount}`, "Очікують призначення працівника"])}
-                        onMouseLeave={hideTooltip}
-                      >
-                        <ArrowRightLeft size={10} />
-                        {exchangeCount}
-                      </span>
-                    )}
+                  {/* Outer row: left group (name + badges) + right status badge */}
+                  <div className="flex items-start gap-1.5" style={{ minWidth: 0 }}>
+                    {/* Left: chevron + name + label + issue/exchange badges */}
+                    <div className="flex items-start gap-1.5 flex-1 min-w-0">
+                      <div style={{ paddingTop: 1, flexShrink: 0 }}>
+                        {isCollapsed ? (
+                          <ChevronRight size={14} style={{ color: "var(--foreground)" }} />
+                        ) : (
+                          <ChevronDown size={14} style={{ color: "var(--foreground)" }} />
+                        )}
+                      </div>
+                      <div className="flex flex-col min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <span
+                            className="truncate"
+                            style={{ fontSize: "var(--text-sm)", fontWeight: "var(--font-weight-semibold)", color: "var(--foreground)" }}
+                          >
+                            {dept.name}
+                          </span>
+                      {deptIssueCount > 0 && (
+                        <span
+                          className="inline-flex items-center gap-0.5 px-1.5 py-px rounded-full shrink-0"
+                          style={{ fontSize: "var(--text-2xs)", fontWeight: "var(--font-weight-semibold)", color: "var(--destructive)", backgroundColor: "var(--destructive-alpha-10)" }}
+                          onMouseEnter={(e) => showTooltip(e.currentTarget, [`Проблеми: ${deptIssueCount}`, "Конфлікти, перевищення норм або порушення"])}
+                          onMouseLeave={hideTooltip}
+                        >
+                          <AlertTriangle size={10} />
+                          {deptIssueCount}
+                        </span>
+                      )}
+                      {exchangeCount > 0 && (
+                        <span
+                          className="inline-flex items-center gap-0.5 px-1.5 py-px rounded-full shrink-0"
+                          style={{ fontSize: "var(--text-2xs)", fontWeight: "var(--font-weight-semibold)", color: "var(--chart-5)", backgroundColor: "var(--purple-alpha-12)" }}
+                          onMouseEnter={(e) => showTooltip(e.currentTarget, [`Зміни на біржі: ${exchangeCount}`, "Очікують призначення працівника"])}
+                          onMouseLeave={hideTooltip}
+                        >
+                          <ArrowRightLeft size={10} />
+                          {exchangeCount}
+                        </span>
+                      )}
+                        </div>{/* /name row */}
+                        <span style={{ fontSize: "var(--text-2xs)", color: "var(--muted-foreground)", lineHeight: "14px" }}>Різн.</span>
+                      </div>{/* /flex-col */}
+                    </div>
+                    {/* Right: per-dept status badge — only in "Всі відділи" mode */}
+                    {!focusedDeptId && dept.scheduleStatus && (() => {
+                      const dsCfg: Record<string, { label: string; color: string; bg: string }> = {
+                        draft:    { label: "В роботі",        color: "var(--muted-foreground)", bg: "var(--muted)" },
+                        pending:  { label: "На затвердженні", color: "var(--muted-foreground)", bg: "var(--muted)" },
+                        approved: { label: "Затверджено",     color: "var(--muted-foreground)", bg: "var(--muted)" },
+                        revised:  { label: "Кориговано",      color: "var(--muted-foreground)", bg: "var(--muted)" },
+                      };
+                      const s = dsCfg[dept.scheduleStatus];
+                      if (!s) return null;
+                      return (
+                        <span
+                          className="px-1.5 py-px rounded-full flex-shrink-0"
+                          style={{ fontSize: "var(--text-2xs)", fontWeight: "var(--font-weight-medium)" as any, color: s.color, backgroundColor: s.bg, whiteSpace: "nowrap" }}
+                        >
+                          {s.label}
+                        </span>
+                      );
+                    })()}
                   </div>
                 </td>
-                {/* Per-day coverage dot indicators — always trigger shared popover */}
+                {/* Per-day delta pill indicator */}
                 {days.map((_, di) => {
                   const status = dayCoverage[di];
-                  const dotColor = status === "ok" ? "var(--chart-2)" : status === "warning" ? "var(--chart-3)" : "var(--destructive)";
+                  const dayData = effectiveDaily[di];
                   const isActive = dotPopover?.deptId === dept.id && dotPopover?.dayIndex === di;
+
+                  const delta = dayData
+                    ? (isFact ? (dayData.actual ?? dayData.scheduled) : dayData.scheduled) - dayData.forecast
+                    : null;
+                  const deltaLabel = delta == null
+                    ? "—"
+                    : delta === 0 ? "0г"
+                    : delta > 0 ? `+${delta}г`
+                    : `${delta}г`;
+
+                  const hasProblem = delta != null && delta !== 0;
+                  // Optional: 0г with hourly skew gets subtle warning
+                  const hasSkewOnly = delta === 0 && status !== "ok";
+
+                  const pillColor = hasProblem ? "var(--destructive)" : "var(--muted-foreground)";
+                  const pillBg   = hasProblem ? "var(--destructive-alpha-10)" : "var(--muted)";
 
                   return (
                     <td
@@ -1323,7 +1367,7 @@ export function WeeklyTable({
                         top: theadHeight,
                         zIndex: 7,
                         backgroundColor: isActive ? "var(--primary-alpha-10)" : "var(--sidebar)",
-                        padding: "6px 0",
+                        padding: "5px 4px",
                         transition: "background-color 0.15s",
                         border: "1px solid rgba(117, 113, 126, 0.25)",
                         borderLeftWidth: 0,
@@ -1333,14 +1377,19 @@ export function WeeklyTable({
                     >
                       <div className="flex items-center justify-center">
                         <span
-                          className="rounded-full"
+                          className="px-1 rounded-[var(--radius-sm)]"
                           style={{
-                            width: 6,
-                            height: 6,
-                            backgroundColor: dotColor,
-                            opacity: status === "ok" ? 0.45 : 1,
+                            fontSize: "var(--text-2xs)",
+                            fontWeight: hasProblem ? "var(--font-weight-semibold)" as any : "var(--font-weight-medium)" as any,
+                            color: pillColor,
+                            backgroundColor: pillBg,
+                            lineHeight: "16px",
+                            whiteSpace: "nowrap",
+                            opacity: 1,
                           }}
-                        />
+                        >
+                          {deltaLabel}
+                        </span>
                       </div>
                     </td>
                   );
@@ -1471,13 +1520,22 @@ export function WeeklyTable({
                                 <span className="truncate" style={{ fontSize: "var(--text-xs)", fontWeight: "var(--font-weight-normal)" as any, color: "var(--muted-foreground)", lineHeight: 1.4 }}>
                                   {emp.position}
                                 </span>
-                                <div className="flex items-center gap-1 mt-0.5">
+                                <div className="flex items-center gap-1 mt-0.5 flex-wrap">
                                   <span style={{ fontSize: "var(--text-2xs)", color: "var(--muted-foreground)" }}>{emp.fte}%</span>
                                   <span style={{ fontSize: "var(--text-2xs)", color: "var(--muted-foreground)", opacity: 0.4 }}>·</span>
                                   <span style={{ fontSize: "var(--text-2xs)", color: overwork ? "var(--destructive)" : "var(--muted-foreground)", fontWeight: overwork ? "var(--font-weight-medium)" as any : undefined }}>
                                     {emp.workedHours}/{emp.monthlyNorm}г
                                   </span>
                                   {overwork && <AlertTriangle size={9} style={{ color: "var(--destructive)", flexShrink: 0 }} />}
+                                  {!isFact && emp.marketplaceHours != null && emp.marketplaceHours > 0 && (
+                                    <span className="inline-flex items-center gap-0.5" style={{ color: "var(--chart-5)" }}>
+                                      <span style={{ fontSize: "var(--text-2xs)", opacity: 0.5 }}>+</span>
+                                      <ArrowRightLeft size={9} style={{ flexShrink: 0 }} />
+                                      <span style={{ fontSize: "var(--text-2xs)", fontWeight: "var(--font-weight-medium)" as any }}>
+                                        {emp.marketplaceHours % 1 === 0 ? emp.marketplaceHours : emp.marketplaceHours.toFixed(1)}г
+                                      </span>
+                                    </span>
+                                  )}
                                 </div>
                               </div>
                             </div>
