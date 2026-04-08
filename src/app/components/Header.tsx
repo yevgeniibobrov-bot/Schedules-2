@@ -81,6 +81,8 @@ interface HeaderProps {
   isFact?: boolean;
   /** Optional refresh callback — triggers re-fetch of metrics */
   onRefresh?: () => void;
+  /** Publish a specific dept's schedule (used in Всі відділи send-flow) */
+  onDeptPublish?: (deptId: string) => void;
 }
 
 export function Header({
@@ -111,6 +113,7 @@ export function Header({
   onFocusModeToggle,
   isFact = false,
   onRefresh,
+  onDeptPublish,
 }: HeaderProps) {
   const [deptDropdownOpen, setDeptDropdownOpen] = useState(false);
   const deptDropdownRef = useRef<HTMLDivElement>(null);
@@ -118,6 +121,12 @@ export function Header({
   const [showValidationModal, setShowValidationModal] = useState(false);
   const [showSnackbar, setShowSnackbar] = useState(false);
   const [snackbarText, setSnackbarText] = useState("Розклад успішно опубліковано.");
+
+  // ── Dept send-flow (Всі відділи mode) ───────────────────────────────
+  const [showDeptSendPopover, setShowDeptSendPopover] = useState(false);
+  const [pendingSendDeptId, setPendingSendDeptId] = useState<string | null>(null);
+  const sendButtonRef = useRef<HTMLButtonElement>(null);
+  const sendPopoverRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     function handleOutside(e: MouseEvent) {
@@ -130,6 +139,21 @@ export function Header({
       return () => document.removeEventListener("mousedown", handleOutside);
     }
   }, [deptDropdownOpen]);
+
+  useEffect(() => {
+    function handleOutside(e: MouseEvent) {
+      if (
+        sendPopoverRef.current && !sendPopoverRef.current.contains(e.target as Node) &&
+        sendButtonRef.current && !sendButtonRef.current.contains(e.target as Node)
+      ) {
+        setShowDeptSendPopover(false);
+      }
+    }
+    if (showDeptSendPopover) {
+      document.addEventListener("mousedown", handleOutside);
+      return () => document.removeEventListener("mousedown", handleOutside);
+    }
+  }, [showDeptSendPopover]);
 
   // Auto-dismiss snackbar after 3.5 seconds
   useEffect(() => {
@@ -154,6 +178,11 @@ export function Header({
   const hasWarnings = warningProblems.length > 0;
   const hasIssues = hasErrors || hasWarnings;
 
+  // Problems scoped to a specific dept during "Всі відділи" send-flow
+  const modalProblems = pendingSendDeptId
+    ? problems.filter(p => !p.deptId || p.deptId === pendingSendDeptId)
+    : problems;
+
   const handlePublishClick = () => {
     if (status === "draft") {
       if (hasIssues) {
@@ -168,8 +197,15 @@ export function Header({
 
   const handleValidationPublish = () => {
     setShowValidationModal(false);
-    onScheduleStatusChange?.("published");
-    setSnackbarText("Графік опубліковано (з попередженнями).");
+    if (pendingSendDeptId) {
+      onDeptPublish?.(pendingSendDeptId);
+      const deptName = departments.find(d => d.id === pendingSendDeptId)?.name ?? "";
+      setSnackbarText(`Графік відправлено${deptName ? ` (${deptName})` : ""} (з попередженнями).`);
+      setPendingSendDeptId(null);
+    } else {
+      onScheduleStatusChange?.("published");
+      setSnackbarText("Графік опубліковано (з попередженнями).");
+    }
     setShowSnackbar(true);
   };
 
@@ -177,6 +213,29 @@ export function Header({
     onScheduleStatusChange?.("draft");
     setSnackbarText("Графік повернуто до чернетки.");
     setShowSnackbar(true);
+  };
+
+  // ── Dept-level send (Всі відділи mode) ──────────────────────────────
+  const handleDeptSendSelect = (deptId: string) => {
+    setShowDeptSendPopover(false);
+    const deptProblems = problems.filter(p => !p.deptId || p.deptId === deptId);
+    if (deptProblems.length > 0) {
+      setPendingSendDeptId(deptId);
+      setShowValidationModal(true);
+    } else {
+      onDeptPublish?.(deptId);
+      const deptName = departments.find(d => d.id === deptId)?.name ?? "";
+      setSnackbarText(`Графік відправлено${deptName ? ` (${deptName})` : ""}.`);
+      setShowSnackbar(true);
+    }
+  };
+
+  const handleAllDeptsPublishClick = () => {
+    if (departments.length === 1) {
+      handleDeptSendSelect(departments[0].id);
+    } else {
+      setShowDeptSendPopover(prev => !prev);
+    }
   };
 
   // Group problems by employee
@@ -416,7 +475,96 @@ export function Header({
             </button>
           )}
         </>
-      ) : null}
+      ) : (
+        /* ── Всі відділи mode: send-to-dept button ── */
+        departments.length > 0 ? (
+          <div className="relative">
+            <button
+              ref={sendButtonRef}
+              className="flex items-center gap-1.5 px-4 py-1.5 rounded-[var(--radius)] hover:opacity-90 transition-opacity"
+              style={{ backgroundColor: "var(--foreground)" }}
+              onClick={handleAllDeptsPublishClick}
+            >
+              <Send size={14} style={{ color: "var(--background)" }} />
+              <span style={{ fontSize: "var(--text-sm)", fontWeight: "var(--font-weight-semibold)" as any, color: "var(--background)" }}>
+                Відправити
+              </span>
+            </button>
+
+            {/* Dept selection popover */}
+            {showDeptSendPopover && (
+              <div
+                ref={sendPopoverRef}
+                className="absolute top-full right-0 mt-1.5 z-50 rounded-[var(--radius)] border border-[var(--border)] overflow-hidden"
+                style={{
+                  backgroundColor: "var(--popover)",
+                  boxShadow: "var(--elevation-md)",
+                  minWidth: 240,
+                }}
+              >
+                {/* Popover header */}
+                <div
+                  className="px-3 py-2"
+                  style={{ borderBottom: "1px solid var(--border)" }}
+                >
+                  <span style={{
+                    fontSize: "var(--text-xs)",
+                    fontWeight: "var(--font-weight-semibold)" as any,
+                    color: "var(--muted-foreground)",
+                    textTransform: "uppercase" as any,
+                    letterSpacing: "0.04em",
+                  }}>
+                    Оберіть відділ для відправки
+                  </span>
+                </div>
+
+                {/* Dept list */}
+                <div className="max-h-[240px] overflow-y-auto py-1">
+                  {departments.map((dept) => {
+                    const ds = dept.scheduleStatus;
+                    const dsBadge: { label: string; color: string; bg: string } | null =
+                      ds === "pending"  ? { label: "Надіслано",    color: "var(--chart-3)",   bg: "var(--warning-alpha-8)" } :
+                      ds === "approved" ? { label: "Затверджено",  color: "var(--chart-2)",   bg: "var(--success-alpha-10)" } :
+                      ds === "revised"  ? { label: "Переглянуто",  color: "var(--primary)",   bg: "var(--primary-alpha-8)" } :
+                      null;
+
+                    return (
+                      <button
+                        key={dept.id}
+                        className="flex items-center gap-2 w-full px-3 py-2 hover:bg-[var(--muted)] transition-colors"
+                        style={{ border: "none", backgroundColor: "transparent", cursor: "pointer" }}
+                        onClick={() => handleDeptSendSelect(dept.id)}
+                      >
+                        <span className="flex-1 text-left truncate" style={{
+                          fontSize: "var(--text-sm)",
+                          fontWeight: "var(--font-weight-normal)" as any,
+                          color: "var(--foreground)",
+                        }}>
+                          {dept.name}
+                        </span>
+                        {dsBadge && (
+                          <span
+                            className="flex-shrink-0 px-1.5 py-px rounded-full"
+                            style={{
+                              fontSize: "var(--text-2xs)",
+                              fontWeight: "var(--font-weight-medium)" as any,
+                              color: dsBadge.color,
+                              backgroundColor: dsBadge.bg,
+                              whiteSpace: "nowrap",
+                            }}
+                          >
+                            {dsBadge.label}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+        ) : null
+      )}
       </div>
 
       {/* ── Row 2: Metrics + Secondary Tools ── */}
@@ -667,17 +815,19 @@ export function Header({
     {/* ── Validation Modal ── */}
     {showValidationModal && (
       <ValidationModal
-        problems={problems}
-        onClose={() => setShowValidationModal(false)}
+        problems={modalProblems}
+        onClose={() => { setShowValidationModal(false); setPendingSendDeptId(null); }}
         onPublishAnyway={handleValidationPublish}
         onShowOnSchedule={() => {
           if (!issuesFilterActive) onIssuesFilterToggle?.();
           setShowValidationModal(false);
+          setPendingSendDeptId(null);
         }}
         onProblemClick={(p) => {
           onProblemClick?.(p);
           if (!issuesFilterActive) onIssuesFilterToggle?.();
           setShowValidationModal(false);
+          setPendingSendDeptId(null);
         }}
       />
     )}

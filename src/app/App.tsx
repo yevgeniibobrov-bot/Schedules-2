@@ -1461,6 +1461,11 @@ export default function App() {
             onFocusedDeptChange={handleFocusedDeptChange}
             scheduleStatus={scheduleStatus}
             onScheduleStatusChange={setScheduleStatus}
+            onDeptPublish={(deptId) => {
+              setPlanDepts(prev => prev.map(d =>
+                d.id === deptId ? { ...d, scheduleStatus: "pending" } : d
+              ));
+            }}
             validationProblems={validationProblems}
             isFocusMode={isFocusMode}
             onFocusModeToggle={() => setIsFocusMode(f => !f)}
