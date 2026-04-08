@@ -148,10 +148,13 @@ export const MOCK_DEPARTMENTS: Department[] = [
       },
     ],
     resourceControl: {
-      daily: rc7([[16, 16], [16, 14], [8, 8], [16, 8], [16, 16], [8, 8], [0, 0]]),
+      // Day 6: forecast=16 but no shifts assigned → demo "pending/not-started" pill state
+      daily: rc7([[16, 16], [16, 14], [8, 8], [16, 8], [16, 16], [8, 8], [16, 0]]),
       subUnits: [
-        { name: "Пекарня - Виробництво", daily: rc7([[8, 8], [8, 8], [0, 0], [8, 8], [8, 4], [8, 8], [0, 0]]) },
-        { name: "Пекарня", daily: rc7([[4, 4], [8, 6], [8, 8], [8, 0], [8, 12], [0, 0], [0, 0]]) },
+        // Days 0, 2, 4: forecast = scheduled (balanced) → allBalanced early-return in
+        // computeEfficiency gives 100% efficiency → isOk=true → "День у нормі"
+        { name: "Пекарня - Виробництво", daily: rc7([[8, 8], [8, 8], [0, 0], [8, 8], [4, 4], [8, 8], [0, 0]]) },
+        { name: "Пекарня", daily: rc7([[4, 4], [8, 6], [8, 8], [8, 0], [12, 12], [0, 0], [0, 0]]) },
         { name: "Старший пекар", daily: rc7([[4, 4], [0, 0], [0, 0], [0, 0], [0, 0], [0, 0], [0, 0]]) },
       ],
     },
@@ -166,6 +169,12 @@ export const MOCK_DEPARTMENTS: Department[] = [
         id: "os-k1",
         dayIndex: 5,
         shift: { id: "os-ks1", timeRange: "10:00–18:00", subUnits: [{ time: "10:00–18:00", unit: "Додаткова каса" }], status: "open" },
+      },
+      // Day 6: open shift on a balanced day (scheduled=forecast) → demo "skew-only" pill state (0г ⚠)
+      {
+        id: "os-k2",
+        dayIndex: 6,
+        shift: { id: "os-ks2", timeRange: "14:00–22:00", subUnits: [{ time: "14:00–22:00", unit: "Каса" }], status: "open" },
       },
     ],
     employees: [
@@ -218,10 +227,11 @@ export const MOCK_DEPARTMENTS: Department[] = [
     resourceControl: {
       daily: rc7([[24, 24], [24, 22], [24, 24], [24, 24], [24, 22], [16, 10], [8, 8]]),
       subUnits: [
-        { name: "Касир ЦК", daily: rc7([[8, 4], [8, 8], [0, 8], [8, 8], [8, 8], [0, 0], [0, 0]]) },
+        // Days 0, 2, 3: forecast = scheduled (balanced) → allBalanced → 100% efficiency → "День у нормі"
+        { name: "Касир ЦК", daily: rc7([[4, 4], [8, 8], [8, 8], [8, 8], [8, 8], [0, 0], [0, 0]]) },
         { name: "Асистент КСО", daily: rc7([[0, 0], [0, 0], [8, 8], [8, 8], [0, 0], [0, 0], [0, 0]]) },
-        { name: "Додаткова каса", daily: rc7([[8, 8], [8, 8], [0, 0], [8, 4], [8, 8], [8, 0], [0, 0]]) },
-        { name: "Каса", daily: rc7([[8, 12], [8, 6], [8, 8], [0, 4], [8, 6], [8, 10], [8, 8]]) },
+        { name: "Додаткова каса", daily: rc7([[8, 8], [8, 8], [0, 0], [4, 4], [8, 8], [8, 0], [0, 0]]) },
+        { name: "Каса", daily: rc7([[12, 12], [8, 6], [8, 8], [4, 4], [8, 6], [8, 10], [8, 8]]) },
       ],
     },
   },
@@ -307,13 +317,15 @@ export const MOCK_DEPARTMENTS: Department[] = [
       },
     ],
     resourceControl: {
-      daily: rc7([[18, 17], [18, 9], [18, 17], [18, 9], [18, 16], [12, 9], [0, 0]]),
+      // Days 0, 2, 4 balanced → demo OK pill states alongside problem days
+      daily: rc7([[18, 18], [18, 9], [18, 18], [18, 9], [18, 18], [12, 9], [0, 0]]),
       subUnits: [
+        // Days 0, 2, 4: forecast = scheduled (balanced) → allBalanced → 100% efficiency → "День у нормі"
         { name: "Кулінарія - Виробництво", daily: rc7([[4, 4], [9, 9], [0, 0], [9, 9], [0, 0], [0, 0], [0, 0]]) },
         { name: "Піца", daily: rc7([[0, 0], [0, 0], [9, 9], [0, 0], [4, 4], [9, 9], [0, 0]]) },
         { name: "Помічник кухаря", daily: rc7([[8, 8], [0, 0], [0, 0], [0, 0], [0, 0], [0, 0], [0, 0]]) },
-        { name: "Кулінарія", daily: rc7([[6, 5], [9, 0], [9, 8], [0, 0], [9, 9], [3, 0], [0, 0]]) },
-        { name: "Старший кухар", daily: rc7([[0, 0], [0, 0], [0, 0], [0, 0], [5, 3], [0, 0], [0, 0]]) },
+        { name: "Кулінарія", daily: rc7([[5, 5], [9, 0], [8, 8], [0, 0], [9, 9], [3, 0], [0, 0]]) },
+        { name: "Старший кухар", daily: rc7([[0, 0], [0, 0], [0, 0], [0, 0], [3, 3], [0, 0], [0, 0]]) },
       ],
     },
   },
@@ -409,8 +421,9 @@ export const MOCK_DEPARTMENTS: Department[] = [
     resourceControl: {
       daily: rc7([[24, 24], [24, 22], [16, 16], [24, 22], [16, 16], [24, 24], [8, 8]]),
       subUnits: [
+        // Days 0, 2, 4: forecast = scheduled (balanced) → allBalanced → 100% efficiency → "День у нормі"
         { name: "Гастрономія", daily: rc7([[4, 4], [8, 12], [0, 0], [8, 6], [8, 8], [8, 8], [8, 0]]) },
-        { name: "Кондитерка", daily: rc7([[8, 12], [8, 6], [0, 0], [8, 8], [0, 0], [4, 4], [0, 8]]) },
+        { name: "Кондитерка", daily: rc7([[12, 12], [8, 6], [0, 0], [8, 8], [0, 0], [4, 4], [0, 8]]) },
         { name: "Продавець прод.товарів \"Лавки традицій\"", daily: rc7([[0, 0], [0, 4], [8, 8], [0, 8], [0, 0], [4, 4], [0, 0]]) },
         { name: "Риба - Виробництво", daily: rc7([[4, 4], [8, 8], [0, 0], [0, 0], [8, 8], [0, 0], [0, 0]]) },
         { name: "Риба", daily: rc7([[4, 4], [4, 4], [8, 8], [8, 8], [0, 0], [8, 8], [0, 0]]) },
@@ -529,8 +542,10 @@ export const MOCK_DEPARTMENTS: Department[] = [
       },
     ],
     resourceControl: {
-      daily: rc7([[40, 38], [32, 28], [32, 28], [32, 28], [40, 38], [24, 18], [8, 0]]),
+      // Days 1, 4: forecast adjusted to match scheduled → combined "ok"; subunit forecasts zeroed → "День у нормі"
+      daily: rc7([[40, 38], [28, 28], [32, 28], [32, 28], [38, 38], [24, 18], [8, 0]]),
       subUnits: [
+        // Days 1, 4: forecast = scheduled (balanced) → allBalanced → 100% efficiency → "День у нормі"
         { name: "Бариста", daily: rc7([[8, 8], [8, 8], [4, 4], [8, 8], [8, 8], [0, 0], [0, 0]]) },
         { name: "Склад", daily: rc7([[8, 8], [4, 4], [8, 8], [0, 0], [8, 8], [8, 8], [0, 0]]) },
         { name: "Фахівець з приймання та обліку товарів", daily: rc7([[8, 8], [4, 4], [8, 8], [8, 8], [8, 8], [0, 0], [0, 0]]) },
@@ -594,10 +609,15 @@ export const MOCK_DEPARTMENTS: Department[] = [
       },
     ],
     resourceControl: {
-      daily: rc7([[32, 32], [20, 20], [20, 12], [20, 20], [32, 32], [20, 20], [12, 12]]),
+      // Day 2: aligned to actual coverage → no false alarm
+      daily: rc7([[32, 32], [20, 20], [12, 12], [20, 20], [32, 32], [20, 20], [12, 12]]),
       subUnits: [
+        // Days 0, 2, 5: forecast = scheduled (balanced) → allBalanced → 100% efficiency → "День у нормі"
+        // Day 0: eb1 (Охорона 12г) + eb2 (Охорона night 12г) + eb3 (Паркувальник 8г)
+        // Day 2: eb2 (Охорона 12г only)
+        // Day 5: eb1 (Охорона 12г) + eb3 (Паркувальник 8г)
         { name: "Охорона", daily: rc7([[24, 24], [12, 12], [12, 12], [12, 12], [24, 24], [12, 12], [12, 12]]) },
-        { name: "Паркувальник", daily: rc7([[8, 8], [8, 8], [8, 0], [8, 8], [8, 8], [8, 8], [0, 0]]) },
+        { name: "Паркувальник", daily: rc7([[8, 8], [8, 8], [0, 0], [8, 8], [8, 8], [8, 8], [0, 0]]) },
       ],
     },
   },
@@ -641,6 +661,10 @@ export const MOCK_DEPARTMENTS: Department[] = [
     resourceControl: {
       daily: rc7([[16, 16], [8, 8], [16, 16], [8, 8], [16, 16], [8, 8], [0, 0]]),
       subUnits: [
+        // Days 0, 2, 5: forecast = scheduled (balanced) → allBalanced → 100% efficiency → "День у нормі"
+        // Day 0: em1 (Виробн. 4г + М'ясо 4г) + em2 (М'ясо 8г)
+        // Day 2: em1 (М'ясо 8г) + em2 (М'ясо 8г)
+        // Day 5: em2 (М'ясо 8г)
         { name: "М\u02BCясо - Виробництво", daily: rc7([[4, 4], [8, 8], [0, 0], [8, 8], [4, 4], [0, 0], [0, 0]]) },
         { name: "М\u02BCясо", daily: rc7([[12, 12], [0, 0], [16, 16], [0, 0], [12, 12], [8, 8], [0, 0]]) },
       ],

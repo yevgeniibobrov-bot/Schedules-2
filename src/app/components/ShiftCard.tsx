@@ -154,44 +154,132 @@ function truncateUnitName(name: string): string {
   return name.slice(0, UNIT_NAME_MAX_CHARS - 1).trimEnd() + "\u2026";
 }
 
+/**
+ * Three display modes for section names on a shift card:
+ *   "full"      — all names fit: "Касир ЦК · Каса"
+ *   "truncated" — first name truncates, suffix is pinned: "Касир Ц… · ще 1 діл."
+ *   "compact"   — not even the suffix fits: "2 діл."
+ *
+ * Decision is made by comparing two off-screen probes against container width.
+ * A ResizeObserver keeps the decision current when the column resizes.
+ */
 function SubUnitRow({ subUnits }: { subUnits: { time: string; unit: string }[] }) {
-  if (subUnits.length === 0) return null;
-  const primary = subUnits[0].unit;
-  const extra = subUnits.length - 1;
+  const primary = subUnits[0]?.unit ?? "";
+  const extra = subUnits.length > 1 ? subUnits.length - 1 : 0;
+  const primaryDisplay = truncateUnitName(primary);
+  const secondName = extra === 1 ? subUnits[1].unit : null;
+  const suffixText = ` · ще ${extra} діл.`;
+  const compactText = `${subUnits.length} діл.`;
 
-  return (
-    <div className="flex items-baseline gap-1 min-w-0">
-      <span
-        title={primary}
-        style={{
-          fontSize: "var(--text-xs)",
-          fontWeight: "var(--font-weight-normal)" as any,
-          color: "var(--muted-foreground)",
-          lineHeight: 1.35,
-          whiteSpace: "nowrap",
-          overflow: "hidden",
-          textOverflow: "ellipsis",
-          minWidth: 0,
-          maxWidth: "100%",
-          display: "block",
-        }}
-      >
-        {truncateUnitName(primary)}
-      </span>
-      {extra > 0 && (
-        <span
-          className="inline-flex items-center px-1 py-px rounded-[var(--radius-sm)] flex-shrink-0"
-          style={{
-            fontSize: "var(--text-2xs)",
-            fontWeight: "var(--font-weight-medium)" as any,
-            color: "var(--muted-foreground)",
-            backgroundColor: "var(--border)",
-            lineHeight: 1.4,
-          }}
-        >
-          +{extra}
+  type DisplayMode = "full" | "truncated" | "compact";
+  const [mode, setMode] = useState<DisplayMode>("truncated");
+  const containerRef = useRef<HTMLDivElement>(null);
+  // probeFullRef  — measures: primaryDisplay + " · " + secondName  (text-xs)
+  // probeSuffixRef — measures: suffixText  (text-2xs, matches actual rendered size)
+  const probeFullRef = useRef<HTMLSpanElement>(null);
+  const probeSuffixRef = useRef<HTMLSpanElement>(null);
+
+  useEffect(() => {
+    if (extra === 0) return;
+    const check = () => {
+      const container = containerRef.current;
+      const suffixProbe = probeSuffixRef.current;
+      if (!container || !suffixProbe) return;
+      const available = container.offsetWidth;
+      const suffixW = suffixProbe.offsetWidth;
+      // Not even the suffix fits → compact count only
+      if (suffixW >= available) { setMode("compact"); return; }
+      // Suffix fits — check if the full combined text also fits (2-unit case only)
+      if (secondName && probeFullRef.current) {
+        const fullW = probeFullRef.current.offsetWidth;
+        setMode(fullW <= available ? "full" : "truncated");
+      } else {
+        setMode("truncated");
+      }
+    };
+    check();
+    const ro = new ResizeObserver(check);
+    if (containerRef.current) ro.observe(containerRef.current);
+    return () => ro.disconnect();
+  }, [extra, primaryDisplay, secondName, suffixText]);
+
+  if (subUnits.length === 0) return null;
+
+  // One style for the entire line in every state — content changes, typography does not
+  const lineStyle: React.CSSProperties = {
+    fontSize: "var(--text-xs)",
+    fontWeight: "var(--font-weight-normal)" as any,
+    color: "var(--muted-foreground)",
+    lineHeight: 1.35,
+  };
+  const probeBase: React.CSSProperties = {
+    position: "fixed", top: -9999, left: -9999,
+    visibility: "hidden", pointerEvents: "none", whiteSpace: "nowrap",
+    fontSize: "var(--text-xs)",
+    fontWeight: "var(--font-weight-normal)" as any,
+  };
+  const title = subUnits.map((su) => su.unit).join(" · ");
+
+  // Off-screen probes — position:fixed escapes overflow:hidden clipping
+  const probes = extra > 0 && (
+    <>
+      {secondName && (
+        <span ref={probeFullRef} aria-hidden style={probeBase}>
+          {primaryDisplay} · {secondName}
         </span>
       )}
+      <span ref={probeSuffixRef} aria-hidden style={probeBase}>
+        {suffixText}
+      </span>
+    </>
+  );
+
+  // ── Single unit: simple truncating line ──
+  if (extra === 0) {
+    return (
+      <div ref={containerRef} className="min-w-0" title={primary}
+        style={{ ...lineStyle, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+        {primaryDisplay}
+      </div>
+    );
+  }
+
+  // ── Compact: not enough space even for suffix ──
+  if (mode === "compact") {
+    return (
+      <div ref={containerRef} className="min-w-0" title={title}
+        style={{ ...lineStyle, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+        {compactText}
+        {probes}
+      </div>
+    );
+  }
+
+  // ── Full: both names shown inline (2-unit case) ──
+  if (mode === "full" && secondName) {
+    return (
+      <div ref={containerRef} className="min-w-0" title={title}
+        style={{ ...lineStyle, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+        {primaryDisplay} · {secondName}
+        {probes}
+      </div>
+    );
+  }
+
+  // ── Truncated: first name shrinks to make room, suffix stays directly adjacent ──
+  // flexGrow:0 → first span never expands to fill space (prevents suffix being pushed right)
+  // flexShrink:1 → first span shrinks when container is narrow (triggers ellipsis)
+  // flexShrink:0 on suffix → suffix never compresses, always visible after the name
+  return (
+    <div ref={containerRef} className="min-w-0" title={title}
+      style={{ ...lineStyle, display: "flex", overflow: "hidden" }}>
+      <span style={{ ...lineStyle, flexGrow: 0, flexShrink: 1, minWidth: 0, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+        {primaryDisplay}
+      </span>
+      <span style={{ ...lineStyle, flexShrink: 0, whiteSpace: "nowrap" }}>
+        {suffixText}
+      </span>
+      {probes}
     </div>
   );
 }
@@ -451,6 +539,8 @@ interface ShiftCardProps {
   draggable?: boolean;
   validationLevel?: "error" | "warning" | null;
   validationMessage?: string;
+  /** When true: view-only state — muted appearance, no hover affordance, no drag */
+  readOnly?: boolean;
 }
 
 export function ShiftCard({
@@ -463,6 +553,7 @@ export function ShiftCard({
   draggable = false,
   validationLevel = null,
   validationMessage = "",
+  readOnly = false,
 }: ShiftCardProps) {
   const status = shift.status || "normal";
   const config = STATUS_CONFIG[status] || STATUS_CONFIG.normal;
@@ -616,7 +707,7 @@ export function ShiftCard({
         ref={combinedRef}
         onClick={onClick}
         onContextMenu={onContextMenu}
-        className={`w-full text-left rounded-[var(--radius)] px-1 py-1 cursor-pointer transition-shadow hover:shadow-[var(--elevation-sm)] ${showRing ? "ring-2 ring-[var(--ring)]" : ""}`}
+        className={`w-full text-left rounded-[var(--radius)] px-1 py-1 transition-shadow ${!readOnly ? "cursor-pointer hover:shadow-[var(--elevation-sm)]" : ""} ${showRing ? "ring-2 ring-[var(--ring)]" : ""}`}
         style={{
           minHeight: 0,
           overflow: "hidden",

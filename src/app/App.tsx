@@ -18,7 +18,7 @@ import type { ShiftData, DragItem } from "./components/ShiftCard";
 import { hasBlockingShift, sessionCreatedShiftIds } from "./components/ShiftCard";
 import type { OpenShift } from "./components/WeeklyTable";
 
-import { MOCK_DEPARTMENTS, MOCK_FACT_DEPARTMENTS, DEPT_UNITS_MAP, buildEmptyWeekDepartments } from "./mockData";
+import { MOCK_DEPARTMENTS, MOCK_FACT_DEPARTMENTS, buildEmptyWeekDepartments } from "./mockData";
 import { CrmShell } from "./components/CrmShell";
 import { registerUnits } from "./components/subUnitColors";
 
@@ -45,7 +45,7 @@ import { registerUnits } from "./components/subUnitColors";
 // ── Constants ─────────────────────────────────────────────────────────
 
 const DAYS = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Нд"];
-const TODAY_INDEX = 0;
+const TODAY_INDEX = 3; // Thursday — Mon/Tue/Wed are past in the demo week
 
 // ── Week definitions for navigation ─────────────────────────────────────
 const WEEK_DEFS: { label: string; dates: string[] }[] = [
@@ -114,12 +114,6 @@ export default function App() {
 
   // All employees flattened (for create drawer)
   const allEmployees = activeDepts.flatMap((d) => d.employees);
-
-  // Unit filter: show only when a specific dept is selected
-  const filteredSubUnitNames = useMemo(() => {
-    if (!focusedDeptId) return []; // hidden when "Всі відділи"
-    return DEPT_UNITS_MAP[focusedDeptId] ?? [];
-  }, [focusedDeptId]);
 
   // Reset focused sub-unit when department changes
   const handleFocusedDeptChange = useCallback((deptId: string | null) => {
@@ -350,6 +344,8 @@ export default function App() {
     shift?: ShiftData;
     dayIndex?: number;
     isOpenShift?: boolean;
+    /** Set when the shift/employee is read-only; contains the human-readable reason */
+    readOnlyReason?: string;
   } | null>(null);
 
   // ── Week navigation ──────────────────────────────────────────────────
@@ -434,16 +430,28 @@ export default function App() {
       const dayEntry = Object.entries(employee.shifts).find(([_, shifts]) =>
         shifts.some((s) => s.id === shift.id)
       );
+      const di = dayEntry ? Number(dayEntry[0]) : undefined;
+      // Determine read-only reason: temp employee takes priority, then past shift
+      const isTempEmployee = !!employee.origin;
+      const isPastShift = di !== undefined && weekIndex === CURRENT_WEEK_INDEX && di < TODAY_INDEX;
+      const readOnlyReason = isTempEmployee
+        ? (employee.origin?.type === "another-department"
+            ? "Лише перегляд · співробітник з іншого відділу"
+            : "Лише перегляд · тимчасовий співробітник")
+        : isPastShift
+          ? "Лише перегляд · зміна вже минула"
+          : undefined;
       setDrawerState({
         mode: "shift",
         employee,
         department,
         shift,
-        dayIndex: dayEntry ? Number(dayEntry[0]) : undefined,
+        dayIndex: di,
+        readOnlyReason,
       });
       setContextMenu(null);
     },
-    []
+    [weekIndex]
   );
 
   const handleEmployeeClick = useCallback(
@@ -1398,7 +1406,6 @@ export default function App() {
             viewMode={viewMode}
             planFact={planFact}
             errorCount={totalIssueCount}
-            subUnitNames={filteredSubUnitNames}
             focusedSubUnit={focusedSubUnit}
             issuesFilterActive={issuesFilterActive}
             departments={activeDepts}
@@ -1411,7 +1418,6 @@ export default function App() {
             onPrevWeek={handlePrevNav}
             onNextWeek={handleNextNav}
             onToday={handleToday}
-            onFocusedSubUnitChange={setFocusedSubUnit}
             onIssuesFilterToggle={handleIssuesFilterToggle}
             onFocusedDeptChange={handleFocusedDeptChange}
             scheduleStatus={scheduleStatus}
@@ -1500,6 +1506,8 @@ export default function App() {
                 allDepartments={activeDepts}
                 allEmployees={allEmployees}
                 isOpenShift={drawerState.isOpenShift}
+                readOnly={!!drawerState.readOnlyReason}
+                readOnlyReason={drawerState.readOnlyReason}
                 onCreateShift={handleCreateShift}
                 onSaveShift={handleSaveShift}
                 onDeleteShift={({ deptId, employeeId, dayIndex, shiftId }) => {

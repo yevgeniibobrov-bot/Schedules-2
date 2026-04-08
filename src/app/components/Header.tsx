@@ -6,7 +6,6 @@ import {
   Send,
   AlertCircle,
   AlertTriangle,
-  Layers,
   X,
   Check,
   Edit3,
@@ -17,8 +16,8 @@ import {
   Minimize2,
   Filter,
   BarChart3,
-  ArrowLeftRight,
-  Target,
+  TrendingUp,
+  ClipboardList,
   RefreshCw,
 } from "lucide-react";
 
@@ -45,8 +44,6 @@ interface HeaderProps {
   viewMode: "week" | "day";
   planFact: "plan" | "fact";
   errorCount: number;
-  /** All available sub-unit names across departments */
-  subUnitNames?: string[];
   /** Currently focused sub-unit name (null = department-level) */
   focusedSubUnit?: string | null;
   /** Whether the issues-only filter is active */
@@ -60,7 +57,6 @@ interface HeaderProps {
   onPrevWeek: () => void;
   onNextWeek: () => void;
   onToday: () => void;
-  onFocusedSubUnitChange?: (subUnit: string | null) => void;
   onIssuesFilterToggle?: () => void;
   /** Whether the current view is the "today" week */
   isCurrentWeek?: boolean;
@@ -93,7 +89,6 @@ export function Header({
   viewMode,
   planFact,
   errorCount,
-  subUnitNames = [],
   focusedSubUnit = null,
   issuesFilterActive = false,
   departments = [],
@@ -106,7 +101,6 @@ export function Header({
   onPrevWeek,
   onNextWeek,
   onToday,
-  onFocusedSubUnitChange,
   onIssuesFilterToggle,
   onFocusedDeptChange,
   scheduleStatus,
@@ -120,10 +114,6 @@ export function Header({
 }: HeaderProps) {
   const [deptDropdownOpen, setDeptDropdownOpen] = useState(false);
   const deptDropdownRef = useRef<HTMLDivElement>(null);
-  const [subUnitDropdownOpen, setSubUnitDropdownOpen] = useState(false);
-  const subUnitDropdownRef = useRef<HTMLDivElement>(null);
-  const [viewDropdownOpen, setViewDropdownOpen] = useState(false);
-  const viewDropdownRef = useRef<HTMLDivElement>(null);
   const [showPublishModal, setShowPublishModal] = useState(false);
   const [showValidationModal, setShowValidationModal] = useState(false);
   const [showSnackbar, setShowSnackbar] = useState(false);
@@ -134,18 +124,12 @@ export function Header({
       if (deptDropdownRef.current && !deptDropdownRef.current.contains(e.target as Node)) {
         setDeptDropdownOpen(false);
       }
-      if (subUnitDropdownRef.current && !subUnitDropdownRef.current.contains(e.target as Node)) {
-        setSubUnitDropdownOpen(false);
-      }
-      if (viewDropdownRef.current && !viewDropdownRef.current.contains(e.target as Node)) {
-        setViewDropdownOpen(false);
-      }
     }
-    if (deptDropdownOpen || subUnitDropdownOpen || viewDropdownOpen) {
+    if (deptDropdownOpen) {
       document.addEventListener("mousedown", handleOutside);
       return () => document.removeEventListener("mousedown", handleOutside);
     }
-  }, [deptDropdownOpen, subUnitDropdownOpen, viewDropdownOpen]);
+  }, [deptDropdownOpen]);
 
   // Auto-dismiss snackbar after 3.5 seconds
   useEffect(() => {
@@ -344,113 +328,6 @@ export function Header({
         )}
       </div>
 
-      {/* 2. Sub-units focus dropdown — immediately after department */}
-      {onFocusedSubUnitChange && subUnitNames.length > 0 && (
-        <div className="relative" ref={subUnitDropdownRef}>
-          <button
-            onClick={() => setSubUnitDropdownOpen(!subUnitDropdownOpen)}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-[var(--radius)] border transition-colors"
-            style={{
-              borderColor: focusedSubUnit ? "var(--primary)" : "var(--border)",
-              backgroundColor: focusedSubUnit ? "var(--primary-alpha-8)" : "var(--input-background)",
-            }}
-          >
-            <Layers size={14} style={{ color: focusedSubUnit ? "var(--primary)" : "var(--muted-foreground)" }} />
-            <span style={{
-              fontSize: "var(--text-sm)",
-              fontWeight: "var(--font-weight-medium)",
-              color: focusedSubUnit ? "var(--primary)" : "var(--foreground)",
-              maxWidth: 160,
-              overflow: "hidden",
-              textOverflow: "ellipsis",
-              whiteSpace: "nowrap",
-            }}>
-              {focusedSubUnit || "Дільниці"}
-            </span>
-            {focusedSubUnit ? (
-              <X
-                size={14}
-                style={{ color: "var(--primary)" }}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onFocusedSubUnitChange(null);
-                  setSubUnitDropdownOpen(false);
-                }}
-              />
-            ) : (
-              <ChevronDown size={14} style={{ color: "var(--muted-foreground)" }} />
-            )}
-          </button>
-
-          {/* Dropdown menu */}
-          {subUnitDropdownOpen && (
-            <div
-              className="absolute top-full left-0 mt-1 z-50 w-[320px] rounded-[var(--radius)] border border-[var(--border)] overflow-hidden"
-              style={{
-                backgroundColor: "var(--popover)",
-                boxShadow: "var(--elevation-md)",
-              }}
-            >
-              {/* Clear selection */}
-              {focusedSubUnit && (
-                <button
-                  className="flex items-center gap-2 w-full px-3 py-2 hover:bg-[var(--muted)] transition-colors border-b border-[var(--border)]"
-                  onClick={() => {
-                    onFocusedSubUnitChange(null);
-                    setSubUnitDropdownOpen(false);
-                  }}
-                >
-                  <X size={13} style={{ color: "var(--muted-foreground)" }} />
-                  <span style={{ fontSize: "var(--text-sm)", fontWeight: "var(--font-weight-medium)", color: "var(--muted-foreground)" }}>
-                    Скинути вибір
-                  </span>
-                </button>
-              )}
-
-              {/* Header label */}
-              <div className="px-3 py-1.5" style={{ backgroundColor: "var(--muted)" }}>
-                <span style={{ fontSize: "var(--text-xs)", fontWeight: "var(--font-weight-semibold)", color: "var(--muted-foreground)" }}>
-                  Фокус на дільниці
-                </span>
-              </div>
-
-              {/* Sub-unit options */}
-              <div className="max-h-[240px] overflow-y-auto">
-                {subUnitNames.map((name) => {
-                  const isActive = focusedSubUnit === name;
-                  return (
-                    <button
-                      key={name}
-                      className="flex items-center gap-2 w-full px-3 py-2 hover:bg-[var(--muted)] transition-colors"
-                      style={{
-                        backgroundColor: isActive ? "var(--primary-alpha-6)" : undefined,
-                      }}
-                      onClick={() => {
-                        onFocusedSubUnitChange(isActive ? null : name);
-                        setSubUnitDropdownOpen(false);
-                      }}
-                    >
-                      <Layers size={12} style={{ color: isActive ? "var(--primary)" : "var(--secondary)" }} />
-                      <span
-                        className="flex-1 text-left truncate"
-                        style={{
-                          fontSize: "var(--text-sm)",
-                          fontWeight: isActive ? "var(--font-weight-semibold)" : "var(--font-weight-normal)",
-                          color: isActive ? "var(--primary)" : "var(--foreground)",
-                        }}
-                      >
-                        {name}
-                      </span>
-                      {isActive && <Check size={14} style={{ color: "var(--primary)" }} />}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-        </div>
-      )}
-
       {/* Divider */}
       <div className="w-px h-6 bg-[var(--border)]" />
 
@@ -494,62 +371,6 @@ export function Header({
         >
           <ChevronRight size={18} style={{ color: "var(--muted-foreground)" }} />
         </button>
-      </div>
-
-      {/* Divider */}
-      <div className="w-px h-6 bg-[var(--border)]" />
-
-      {/* 4. View dropdown (replaces segmented Week/Day switch) */}
-      <div className="relative" ref={viewDropdownRef}>
-        <button
-          onClick={() => setViewDropdownOpen(!viewDropdownOpen)}
-          className="flex items-center gap-1.5 px-3 py-1.5 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--input-background)] hover:bg-[var(--muted)] transition-colors"
-        >
-          
-          <span style={{ fontSize: "var(--text-sm)", fontWeight: "var(--font-weight-semibold)", color: "var(--foreground)" }}>
-            {viewMode === "week" ? "Тиждень" : "День"}
-          </span>
-          <ChevronDown size={14} style={{ color: "var(--muted-foreground)" }} />
-        </button>
-
-        {viewDropdownOpen && (
-          <div
-            className="absolute top-full left-0 mt-1 z-50 w-[140px] rounded-[var(--radius)] border border-[var(--border)] overflow-hidden"
-            style={{
-              backgroundColor: "var(--popover)",
-              boxShadow: "var(--elevation-md)",
-            }}
-          >
-            {(["week", "day"] as const).map((mode) => {
-              const isActive = viewMode === mode;
-              return (
-                <button
-                  key={mode}
-                  className="flex items-center gap-2 w-full px-3 py-2 hover:bg-[var(--muted)] transition-colors"
-                  style={{
-                    backgroundColor: isActive ? "var(--primary-alpha-6)" : undefined,
-                  }}
-                  onClick={() => {
-                    onViewModeChange(mode);
-                    setViewDropdownOpen(false);
-                  }}
-                >
-                  <span
-                    className="flex-1 text-left"
-                    style={{
-                      fontSize: "var(--text-sm)",
-                      fontWeight: isActive ? "var(--font-weight-semibold)" : "var(--font-weight-normal)",
-                      color: isActive ? "var(--primary)" : "var(--foreground)",
-                    }}
-                  >
-                    {mode === "week" ? "Тиждень" : "День"}
-                  </span>
-                  {isActive && <Check size={14} style={{ color: "var(--primary)" }} />}
-                </button>
-              );
-            })}
-          </div>
-        )}
       </div>
 
       {/* 5. Plan / Fact toggle — hidden for now */}
@@ -606,56 +427,40 @@ export function Header({
         {/* Summary metrics */}
         {summaryMetrics ? (
           <div className="flex items-center gap-4">
-            <div className="flex items-center gap-1.5" title="Прогноз / Графік годин та покриття">
-              <BarChart3 size={13} style={{ color: "var(--muted-foreground)" }} />
+            {/* 1. План / Графік */}
+            <div className="flex items-center gap-1.5" title="Заплановані та графік годин за тиждень">
+              <BarChart3 size={13} style={{ color: "var(--muted-foreground)", flexShrink: 0 }} />
               <span style={{ fontSize: "var(--text-sm)", fontWeight: "var(--font-weight-normal)", color: "var(--muted-foreground)", whiteSpace: "nowrap" }}>
-                Прогноз / Графік
+                План / Графік
               </span>
               <span style={{ fontSize: "var(--text-sm)", fontWeight: "var(--font-weight-semibold)", color: "var(--foreground)", whiteSpace: "nowrap" }}>
-                {summaryMetrics.totalForecast}г
+                {summaryMetrics.totalForecast}г / {summaryMetrics.totalScheduled}г
               </span>
-              <span style={{ fontSize: "var(--text-sm)", fontWeight: "var(--font-weight-normal)", color: "var(--muted-foreground)", whiteSpace: "nowrap" }}>
-                /
-              </span>
-              <span style={{ fontSize: "var(--text-sm)", fontWeight: "var(--font-weight-semibold)", color: "var(--foreground)", whiteSpace: "nowrap" }}>
-                {summaryMetrics.totalScheduled}г
-              </span>
-              {summaryMetrics.totalForecast > 0 && (() => {
-                const pct = Math.round((summaryMetrics.totalScheduled / summaryMetrics.totalForecast) * 100);
-                return (
-                  <div className="flex items-center gap-1.5" style={{ marginLeft: 8 }}>
-                    <Target size={13} style={{ color: "var(--muted-foreground)" }} />
-                    <span style={{ fontSize: "var(--text-sm)", color: "var(--muted-foreground)", whiteSpace: "nowrap" }}>
-                      Покриття
-                    </span>
-                    <span
-                      title={`Покриття ${pct}% — графік покриває прогноз на ${pct}%`}
-                      style={{ fontSize: "var(--text-sm)", fontWeight: "var(--font-weight-semibold)" as any, color: "var(--foreground)", whiteSpace: "nowrap" }}
-                    >
-                      {pct}%
-                    </span>
-                  </div>
-                );
-              })()}
             </div>
-            {!isFact && summaryMetrics.exchangeCount > 0 && (
-              <div className="flex items-center gap-1.5" title="Зміни на біржі">
-                <ArrowLeftRight size={13} style={{ color: "var(--muted-foreground)" }} />
-                <span style={{ fontSize: "var(--text-sm)", fontWeight: "var(--font-weight-normal)", color: "var(--muted-foreground)", whiteSpace: "nowrap" }}>
-                  Біржа
-                </span>
-                <span style={{ fontSize: "var(--text-sm)", fontWeight: "var(--font-weight-semibold)", color: "var(--foreground)" }}>
-                  {summaryMetrics.exchangeCount}
-                </span>
-              </div>
-            )}
+            {/* 2. Ефективність */}
+            {summaryMetrics.totalForecast > 0 && (() => {
+              const pct = Math.round((summaryMetrics.totalScheduled / summaryMetrics.totalForecast) * 100);
+              return (
+                <div className="flex items-center gap-1.5" title={`Ефективність ${pct}% — використані години від плану`}>
+                  <TrendingUp size={13} style={{ color: "var(--muted-foreground)", flexShrink: 0 }} />
+                  <span style={{ fontSize: "var(--text-sm)", fontWeight: "var(--font-weight-normal)", color: "var(--muted-foreground)", whiteSpace: "nowrap" }}>
+                    Ефективність
+                  </span>
+                  <span style={{ fontSize: "var(--text-sm)", fontWeight: "var(--font-weight-semibold)" as any, color: "var(--foreground)", whiteSpace: "nowrap" }}>
+                    {pct}%
+                  </span>
+                </div>
+              );
+            })()}
+            {/* 3. Затверджено X/Y відділів */}
             {deptApprovalSummary && (
               <div className="flex items-center gap-1.5" title={`Затверджено відділів: ${deptApprovalSummary.approved} з ${deptApprovalSummary.total}`}>
+                <ClipboardList size={13} style={{ color: "var(--muted-foreground)", flexShrink: 0 }} />
                 <span style={{ fontSize: "var(--text-sm)", fontWeight: "var(--font-weight-normal)", color: "var(--muted-foreground)", whiteSpace: "nowrap" }}>
-                  Відділи:
+                  Затверджено
                 </span>
                 <span style={{ fontSize: "var(--text-sm)", fontWeight: "var(--font-weight-semibold)", color: "var(--foreground)", whiteSpace: "nowrap" }}>
-                  {deptApprovalSummary.approved}/{deptApprovalSummary.total} затверджено
+                  {deptApprovalSummary.approved}/{deptApprovalSummary.total} відділів
                 </span>
               </div>
             )}
