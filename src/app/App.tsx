@@ -115,6 +115,44 @@ export default function App() {
   // All employees flattened (for create drawer)
   const allEmployees = activeDepts.flatMap((d) => d.employees);
 
+  // ── Auto-expire personal proposals after 8 hours ──────────────────────
+  useEffect(() => {
+    const PROPOSAL_DURATION_MS = 8 * 60 * 60 * 1000;
+
+    const expireProposals = () => {
+      const now = Date.now();
+      setPlanDepts((prev) =>
+        prev.map((dept) => ({
+          ...dept,
+          employees: dept.employees.map((emp) => ({
+            ...emp,
+            shifts: Object.fromEntries(
+              Object.entries(emp.shifts).map(([day, shifts]) => [
+                day,
+                shifts.map((s) => {
+                  if (
+                    s.proposalStatus === "pending" &&
+                    s.proposalSentAt != null &&
+                    s.proposalSentAt + PROPOSAL_DURATION_MS <= now
+                  ) {
+                    // Transition: personal proposal → open shift
+                    const { proposalStatus: _ps, proposalSentAt: _sa, exchangeStatus: _ex, ...rest } = s;
+                    return { ...rest, status: "open" as const };
+                  }
+                  return s;
+                }),
+              ])
+            ),
+          })),
+        }))
+      );
+    };
+
+    expireProposals(); // check immediately
+    const id = setInterval(expireProposals, 60_000); // recheck every minute
+    return () => clearInterval(id);
+  }, []);
+
   // Reset focused sub-unit when department changes
   const handleFocusedDeptChange = useCallback((deptId: string | null) => {
     setFocusedDeptId(deptId);
@@ -1252,7 +1290,7 @@ export default function App() {
                         ...emp.shifts,
                         [String(di)]: [
                           ...(emp.shifts[String(di)] || []),
-                          { ...newShift, status: "normal" as const, proposalStatus: "pending" as const, exchangeStatus: "on-exchange" as const },
+                          { ...newShift, status: "normal" as const, proposalStatus: "pending" as const, exchangeStatus: "on-exchange" as const, proposalSentAt: Date.now() },
                         ],
                       },
                     }
@@ -1351,6 +1389,7 @@ export default function App() {
                             status: "normal" as const,
                             proposalStatus: "pending" as const,
                             exchangeStatus: "on-exchange" as const,
+                            proposalSentAt: Date.now(),
                           },
                         ],
                       },

@@ -11,6 +11,7 @@ import {
   ArrowRightLeft,
   Send,
   AlertTriangle,
+  Clock,
 } from "lucide-react";
 import { getSubUnitColor } from "./subUnitColors";
 
@@ -47,6 +48,8 @@ export interface ShiftData {
   marketplaceSource?: boolean;
   /** Proposal lifecycle: pending = sent to employee (✈), accepted = employee confirmed (⇄) */
   proposalStatus?: "pending" | "accepted";
+  /** Unix ms timestamp when the proposal was sent; used to drive the 8h expiry countdown */
+  proposalSentAt?: number;
   absenceLabel?: string;
   actualTimeRange?: string;
   actualSubUnits?: { time: string; unit: string }[];
@@ -121,11 +124,59 @@ const STATUS_CONFIG: Record<
 
 /**
  * Proposal-aware indicator:
- * - proposalStatus === 'pending' → Send (paper plane) icon
+ * - proposalStatus === 'pending' + proposalSentAt → unified chip: [Send icon] Ще 2г
+ * - proposalStatus === 'pending' (no sentAt) → Send icon only
  * - proposalStatus === 'accepted' or regular marketplace → ArrowRightLeft icon
  */
 function MarketplaceIndicator({ shift }: { shift: ShiftData }) {
   const isPendingProposal = shift.proposalStatus === "pending";
+  const hasSentAt = isPendingProposal && shift.proposalSentAt != null;
+
+  // Inline timer state for pending proposals with a sentAt
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!hasSentAt) return;
+    const id = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(id);
+  }, [hasSentAt]);
+
+  if (isPendingProposal && hasSentAt) {
+    const remainingMs = shift.proposalSentAt! + PROPOSAL_DURATION_MS - now;
+    const isExpired = remainingMs <= 0;
+    const totalMinutes = isExpired ? 0 : Math.ceil(remainingMs / 60_000);
+    const hoursLeft = Math.floor(totalMinutes / 60);
+    const minutesLeft = totalMinutes % 60;
+    const isUrgent = !isExpired && remainingMs < 60 * 60 * 1000;
+    const chipColor = isUrgent ? "var(--warning)" : "var(--primary)";
+    const timeLabel = isExpired
+      ? ""
+      : hoursLeft > 0
+        ? `${hoursLeft}г`
+        : `${minutesLeft}хв`;
+
+    return (
+      <span
+        title="Персональна пропозиція — час до закінчення"
+        className="inline-flex items-center gap-0.5 flex-shrink-0 cursor-default"
+      >
+        <Send size={11} style={{ color: chipColor, flexShrink: 0 }} />
+        {!isExpired && (
+          <span
+            style={{
+              fontSize: "var(--text-3xs)",
+              color: chipColor,
+              fontVariantNumeric: "tabular-nums",
+              fontWeight: isUrgent ? ("var(--font-weight-medium)" as any) : ("var(--font-weight-normal)" as any),
+              whiteSpace: "nowrap",
+            }}
+          >
+            {timeLabel}
+          </span>
+        )}
+      </span>
+    );
+  }
+
   return (
     <span
       title={isPendingProposal ? "Пропозиція надіслана" : "Зміна з біржі"}
@@ -142,6 +193,63 @@ function MarketplaceIndicator({ shift }: { shift: ShiftData }) {
 /** Whether a shift should show the marketplace indicator */
 function hasMarketplaceSignal(shift: ShiftData): boolean {
   return !!(shift.marketplaceSource || shift.exchangeStatus === "on-exchange" || shift.proposalStatus);
+}
+
+// ── Proposal expiry timer ─────────────────────────────────────────────
+
+export const PROPOSAL_DURATION_MS = 8 * 60 * 60 * 1000; // 8 hours
+
+/**
+ * Drawer-level proposal timer row.
+ * Shows: [Send icon] Активна ще X год Y хв
+ * Used only inside the drawer status card for pending proposals.
+ */
+export function ProposalTimerBadge({ proposalSentAt }: { proposalSentAt: number }) {
+  const [now, setNow] = useState(() => Date.now());
+
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(id);
+  }, []);
+
+  const remainingMs = proposalSentAt + PROPOSAL_DURATION_MS - now;
+  if (remainingMs <= 0) return null; // expired — App handles the state transition
+
+  const totalMinutes = Math.ceil(remainingMs / 60_000);
+  const hoursLeft = Math.floor(totalMinutes / 60);
+  const minutesLeft = totalMinutes % 60;
+  const isUrgent = remainingMs < 60 * 60 * 1000; // < 1 hour
+
+  const color = isUrgent ? "var(--warning)" : "var(--muted-foreground)";
+
+  let timeLabel: string;
+  if (hoursLeft > 0 && minutesLeft > 0) {
+    timeLabel = `${hoursLeft} год ${minutesLeft} хв`;
+  } else if (hoursLeft > 0) {
+    timeLabel = `${hoursLeft} год`;
+  } else {
+    timeLabel = `${minutesLeft} хв`;
+  }
+
+  return (
+    <span
+      className="inline-flex items-center gap-1 flex-shrink-0"
+      title={`Персональна пропозиція активна ще ${timeLabel}`}
+    >
+      <Clock size={11} style={{ color, flexShrink: 0 }} />
+      <span
+        style={{
+          fontSize: "var(--text-xs)",
+          color,
+          fontVariantNumeric: "tabular-nums",
+          fontWeight: isUrgent ? ("var(--font-weight-medium)" as any) : ("var(--font-weight-normal)" as any),
+          whiteSpace: "nowrap",
+        }}
+      >
+        {`Активна ще ${timeLabel}`}
+      </span>
+    </span>
+  );
 }
 
 // ── Row 2: Unit name + badge (no break here) ─────────────────────────

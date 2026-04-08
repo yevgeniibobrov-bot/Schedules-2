@@ -22,7 +22,7 @@ import {
   Lock,
 } from "lucide-react";
 import type { ShiftData } from "./ShiftCard";
-import { hasBlockingShift } from "./ShiftCard";
+import { hasBlockingShift, ProposalTimerBadge } from "./ShiftCard";
 import type { Employee, Department } from "./WeeklyTable";
 
 // ── Types ──────────────────────────────────────────────────────────────
@@ -1436,9 +1436,18 @@ export function PlanningDrawer({
                 <StatusIcon size={15} style={{ color: iconColor, flexShrink: 0 }} />
                 <span style={{ fontSize: "var(--text-sm)", fontWeight: "var(--font-weight-semibold)", color: "var(--foreground)" }}>{title}</span>
               </div>
-              <div className="px-3 pb-3">
+              <div className="px-3 pb-3 flex flex-col gap-1.5">
                 <span style={{ fontSize: "var(--text-xs)", lineHeight: 1.4, color: "var(--muted-foreground)" }}>{desc}</span>
+                {isProposalCard && shift?.proposalSentAt != null && (
+                  <>
+                    <ProposalTimerBadge proposalSentAt={shift.proposalSentAt} />
+                    <span style={{ fontSize: "var(--text-2xs)", color: "var(--muted-foreground)", opacity: 0.65, lineHeight: 1.5 }}>
+                      Якщо працівник не відповість протягом 8 годин, зміна автоматично стане відкритою.
+                    </span>
+                  </>
+                )}
               </div>
+
               <div className="px-3 py-2 flex items-center justify-between" style={{ borderTop: "1px solid color-mix(in srgb, var(--border) 60%, transparent)" }}>
                 <div className="flex flex-col gap-0.5">
                   <span style={{ fontSize: "var(--text-xs)", fontWeight: "var(--font-weight-medium)", color: "var(--foreground)", lineHeight: 1.3 }}>

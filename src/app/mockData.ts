@@ -80,7 +80,7 @@ export const MOCK_DEPARTMENTS: Department[] = [
           "0": [ns("sv1", "05:00–13:00", [{ time: "05:00–09:00", unit: "Пекарня - Виробництво" }, { time: "09:00–13:00", unit: "Пекарня" }], { breakStart: "09:00", breakDuration: 30 })],
           "1": [ns("sv2", "05:00–13:00", [{ time: "05:00–13:00", unit: "Пекарня - Виробництво" }], { breakStart: "09:00", breakDuration: 30 })],
           "2": [ns("sv3", "05:00–13:00", [{ time: "05:00–13:00", unit: "Пекарня" }], { breakStart: "09:00", breakDuration: 30 })],
-          "3": [ns("sv4", "05:00–13:00", [{ time: "05:00–13:00", unit: "Пекарня - Виробництво" }], { breakStart: "09:00", breakDuration: 30 })],
+          "3": [{ ...ns("sv4", "05:00–13:00", [{ time: "05:00–13:00", unit: "Пекарня - Виробництво" }], { breakStart: "09:00", breakDuration: 30 }), proposalStatus: "pending" as const, exchangeStatus: "on-exchange" as const, proposalSentAt: Date.now() - (7 * 60 + 15) * 60 * 1000 }], // ~45min remaining
           "4": [ns("sv5", "05:00–13:00", [{ time: "05:00–09:00", unit: "Пекарня" }, { time: "09:00–13:00", unit: "Пекарня - Виробництво" }], { breakStart: "09:00", breakDuration: 30 })],
         },
       },
@@ -93,7 +93,7 @@ export const MOCK_DEPARTMENTS: Department[] = [
         workedHours: 136,
         shifts: {
           "0": [ns("sv6", "06:00–14:00", [{ time: "06:00–14:00", unit: "Пекарня - Виробництво" }], { breakStart: "10:00", breakDuration: 30 })],
-          "1": [ns("sv7", "06:00–14:00", [{ time: "06:00–14:00", unit: "Пекарня" }], { breakStart: "10:00", breakDuration: 30 })],
+          "1": [{ ...ns("sv7", "06:00–14:00", [{ time: "06:00–14:00", unit: "Пекарня" }], { breakStart: "10:00", breakDuration: 30 }), proposalStatus: "pending" as const, exchangeStatus: "on-exchange" as const, proposalSentAt: Date.now() - 6 * 60 * 60 * 1000 }], // ~2h remaining
           "3": [ns("sv8", "06:00–14:00", [{ time: "06:00–14:00", unit: "Пекарня" }], { breakStart: "10:00", breakDuration: 30 })],
           "4": [ns("sv9", "13:00–21:00", [{ time: "13:00–21:00", unit: "Пекарня" }], { breakStart: "17:00", breakDuration: 30 })],
           "5": [ns("sv10", "06:00–14:00", [{ time: "06:00–14:00", unit: "Пекарня - Виробництво" }], { breakStart: "10:00", breakDuration: 30 })],
