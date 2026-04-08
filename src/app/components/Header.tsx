@@ -21,7 +21,7 @@ import {
   RefreshCw,
 } from "lucide-react";
 
-import type { Department } from "./WeeklyTable";
+import type { Department, DeptScheduleStatus } from "./WeeklyTable";
 import { ValidationModal } from "./ValidationModal";
 
 // ── Schedule lifecycle types ────────────────────────────────────────────
@@ -81,8 +81,8 @@ interface HeaderProps {
   isFact?: boolean;
   /** Optional refresh callback — triggers re-fetch of metrics */
   onRefresh?: () => void;
-  /** Publish a specific dept's schedule (used in Всі відділи send-flow) */
-  onDeptPublish?: (deptId: string) => void;
+  /** Change a specific dept's schedule status (used in Всі відділи action-flow) */
+  onDeptStatusChange?: (deptId: string, status: DeptScheduleStatus) => void;
 }
 
 export function Header({
@@ -113,7 +113,7 @@ export function Header({
   onFocusModeToggle,
   isFact = false,
   onRefresh,
-  onDeptPublish,
+  onDeptStatusChange,
 }: HeaderProps) {
   const [deptDropdownOpen, setDeptDropdownOpen] = useState(false);
   const deptDropdownRef = useRef<HTMLDivElement>(null);
@@ -198,9 +198,9 @@ export function Header({
   const handleValidationPublish = () => {
     setShowValidationModal(false);
     if (pendingSendDeptId) {
-      onDeptPublish?.(pendingSendDeptId);
+      onDeptStatusChange?.(pendingSendDeptId, "pending");
       const deptName = departments.find(d => d.id === pendingSendDeptId)?.name ?? "";
-      setSnackbarText(`Графік відправлено${deptName ? ` (${deptName})` : ""} (з попередженнями).`);
+      setSnackbarText(`Графік відправлено на затвердження${deptName ? ` (${deptName})` : ""} (з попередженнями).`);
       setPendingSendDeptId(null);
     } else {
       onScheduleStatusChange?.("published");
@@ -215,27 +215,40 @@ export function Header({
     setShowSnackbar(true);
   };
 
-  // ── Dept-level send (Всі відділи mode) ──────────────────────────────
-  const handleDeptSendSelect = (deptId: string) => {
+  // ── Dept-level actions (Всі відділи mode) ────────────────────────────
+  // "send" → validate then set pending; "approve" → set approved; "return" → set draft
+  const handleDeptSend = (deptId: string) => {
     setShowDeptSendPopover(false);
     const deptProblems = problems.filter(p => !p.deptId || p.deptId === deptId);
     if (deptProblems.length > 0) {
       setPendingSendDeptId(deptId);
       setShowValidationModal(true);
     } else {
-      onDeptPublish?.(deptId);
+      onDeptStatusChange?.(deptId, "pending");
       const deptName = departments.find(d => d.id === deptId)?.name ?? "";
-      setSnackbarText(`Графік відправлено${deptName ? ` (${deptName})` : ""}.`);
+      setSnackbarText(`Графік відправлено на затвердження${deptName ? ` (${deptName})` : ""}.`);
       setShowSnackbar(true);
     }
   };
 
-  const handleAllDeptsPublishClick = () => {
-    if (departments.length === 1) {
-      handleDeptSendSelect(departments[0].id);
-    } else {
-      setShowDeptSendPopover(prev => !prev);
+  const handleDeptAction = (deptId: string, actionType: "send" | "approve" | "return") => {
+    setShowDeptSendPopover(false);
+    const deptName = departments.find(d => d.id === deptId)?.name ?? "";
+    if (actionType === "send") {
+      handleDeptSend(deptId);
+    } else if (actionType === "approve") {
+      onDeptStatusChange?.(deptId, "approved");
+      setSnackbarText(`Графік затверджено${deptName ? ` (${deptName})` : ""}.`);
+      setShowSnackbar(true);
+    } else if (actionType === "return") {
+      onDeptStatusChange?.(deptId, "draft");
+      setSnackbarText(`Графік повернуто до чернетки${deptName ? ` (${deptName})` : ""}.`);
+      setShowSnackbar(true);
     }
+  };
+
+  const handleDeptActionsClick = () => {
+    setShowDeptSendPopover(prev => !prev);
   };
 
   // Group problems by employee
@@ -476,30 +489,36 @@ export function Header({
           )}
         </>
       ) : (
-        /* ── Всі відділи mode: send-to-dept button ── */
+        /* ── Всі відділи mode: dept-actions chooser ── */
         departments.length > 0 ? (
           <div className="relative">
             <button
               ref={sendButtonRef}
-              className="flex items-center gap-1.5 px-4 py-1.5 rounded-[var(--radius)] hover:opacity-90 transition-opacity"
-              style={{ backgroundColor: "var(--foreground)" }}
-              onClick={handleAllDeptsPublishClick}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--input-background)] hover:bg-[var(--muted)] transition-colors"
+              onClick={handleDeptActionsClick}
             >
-              <Send size={14} style={{ color: "var(--background)" }} />
-              <span style={{ fontSize: "var(--text-sm)", fontWeight: "var(--font-weight-semibold)" as any, color: "var(--background)" }}>
-                Відправити
+              <span style={{ fontSize: "var(--text-sm)", fontWeight: "var(--font-weight-medium)" as any, color: "var(--foreground)" }}>
+                Дії по відділах
               </span>
+              <ChevronDown
+                size={14}
+                style={{
+                  color: "var(--muted-foreground)",
+                  transform: showDeptSendPopover ? "rotate(180deg)" : "none",
+                  transition: "transform 0.15s",
+                }}
+              />
             </button>
 
-            {/* Dept selection popover */}
+            {/* Dept actions popover */}
             {showDeptSendPopover && (
               <div
                 ref={sendPopoverRef}
-                className="absolute top-full right-0 mt-1.5 z-50 rounded-[var(--radius)] border border-[var(--border)] overflow-hidden"
+                className="absolute top-full right-0 mt-1.5 z-50 rounded-[var(--radius)] border border-[var(--border)]"
                 style={{
                   backgroundColor: "var(--popover)",
                   boxShadow: "var(--elevation-md)",
-                  minWidth: 240,
+                  minWidth: 340,
                 }}
               >
                 {/* Popover header */}
@@ -514,49 +533,90 @@ export function Header({
                     textTransform: "uppercase" as any,
                     letterSpacing: "0.04em",
                   }}>
-                    Оберіть відділ для відправки
+                    Оберіть відділ і дію
                   </span>
                 </div>
 
-                {/* Dept list */}
-                <div className="max-h-[240px] overflow-y-auto py-1">
-                  {departments.map((dept) => {
+                {/* Dept + action rows */}
+                <div className="max-h-[260px] overflow-y-auto py-1">
+                  {departments.map((dept, i) => {
                     const ds = dept.scheduleStatus;
-                    const dsBadge: { label: string; color: string; bg: string } | null =
-                      ds === "pending"  ? { label: "Надіслано",    color: "var(--chart-3)",   bg: "var(--warning-alpha-8)" } :
-                      ds === "approved" ? { label: "Затверджено",  color: "var(--chart-2)",   bg: "var(--success-alpha-10)" } :
-                      ds === "revised"  ? { label: "Переглянуто",  color: "var(--primary)",   bg: "var(--primary-alpha-8)" } :
-                      null;
+
+                    // Determine primary and secondary actions per dept status
+                    type DeptActionDef = { label: string; type: "send" | "approve" | "return"; primary: boolean };
+                    const actions: DeptActionDef[] = [];
+
+                    if (!ds || ds === "draft" || ds === "revised") {
+                      actions.push({ label: "Відправити на затвердження", type: "send", primary: true });
+                    } else if (ds === "pending") {
+                      actions.push({ label: "Затвердити", type: "approve", primary: true });
+                      actions.push({ label: "Повернути", type: "return", primary: false });
+                    } else if (ds === "approved") {
+                      actions.push({ label: "Повернути до чернетки", type: "return", primary: false });
+                    }
 
                     return (
-                      <button
+                      <div
                         key={dept.id}
-                        className="flex items-center gap-2 w-full px-3 py-2 hover:bg-[var(--muted)] transition-colors"
-                        style={{ border: "none", backgroundColor: "transparent", cursor: "pointer" }}
-                        onClick={() => handleDeptSendSelect(dept.id)}
+                        className="flex items-center gap-2 px-3 py-2"
+                        style={{
+                          borderTop: i > 0 ? "1px solid var(--border)" : undefined,
+                          minHeight: 40,
+                        }}
                       >
-                        <span className="flex-1 text-left truncate" style={{
-                          fontSize: "var(--text-sm)",
-                          fontWeight: "var(--font-weight-normal)" as any,
-                          color: "var(--foreground)",
-                        }}>
+                        <span
+                          className="flex-1 truncate"
+                          style={{
+                            fontSize: "var(--text-sm)",
+                            fontWeight: "var(--font-weight-normal)" as any,
+                            color: "var(--foreground)",
+                          }}
+                        >
                           {dept.name}
                         </span>
-                        {dsBadge && (
-                          <span
-                            className="flex-shrink-0 px-1.5 py-px rounded-full"
-                            style={{
-                              fontSize: "var(--text-2xs)",
-                              fontWeight: "var(--font-weight-medium)" as any,
-                              color: dsBadge.color,
-                              backgroundColor: dsBadge.bg,
-                              whiteSpace: "nowrap",
-                            }}
-                          >
-                            {dsBadge.label}
-                          </span>
-                        )}
-                      </button>
+                        <div className="flex items-center gap-1 flex-shrink-0">
+                          {actions.map((action) => (
+                            <button
+                              key={action.type}
+                              className="px-2.5 py-1 rounded-[var(--radius-sm)] transition-colors"
+                              style={action.primary ? {
+                                fontSize: "var(--text-xs)",
+                                fontWeight: "var(--font-weight-semibold)" as any,
+                                color: "var(--background)",
+                                backgroundColor: "var(--foreground)",
+                                border: "none",
+                                cursor: "pointer",
+                                whiteSpace: "nowrap",
+                              } : {
+                                fontSize: "var(--text-xs)",
+                                fontWeight: "var(--font-weight-medium)" as any,
+                                color: "var(--muted-foreground)",
+                                backgroundColor: "transparent",
+                                border: "1px solid var(--border)",
+                                cursor: "pointer",
+                                whiteSpace: "nowrap",
+                              }}
+                              onMouseEnter={(e) => {
+                                if (action.primary) {
+                                  e.currentTarget.style.opacity = "0.85";
+                                } else {
+                                  e.currentTarget.style.backgroundColor = "var(--muted)";
+                                }
+                              }}
+                              onMouseLeave={(e) => {
+                                if (action.primary) {
+                                  e.currentTarget.style.opacity = "1";
+                                } else {
+                                  e.currentTarget.style.backgroundColor = "transparent";
+                                }
+                              }}
+                              onClick={() => handleDeptAction(dept.id, action.type)}
+                            >
+                              {action.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
                     );
                   })}
                 </div>

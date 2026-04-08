@@ -1461,9 +1461,9 @@ export default function App() {
             onFocusedDeptChange={handleFocusedDeptChange}
             scheduleStatus={scheduleStatus}
             onScheduleStatusChange={setScheduleStatus}
-            onDeptPublish={(deptId) => {
+            onDeptStatusChange={(deptId, status) => {
               setPlanDepts(prev => prev.map(d =>
-                d.id === deptId ? { ...d, scheduleStatus: "pending" } : d
+                d.id === deptId ? { ...d, scheduleStatus: status } : d
               ));
             }}
             validationProblems={validationProblems}

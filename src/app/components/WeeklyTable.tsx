@@ -1221,8 +1221,8 @@ export function WeeklyTable({
         </div>
       )}
 
-      {/* Read-only mode banner */}
-      {readOnly && (
+      {/* Read-only mode banner — only shown when a single dept is focused, not in Всі відділи */}
+      {readOnly && !!focusedDeptId && (
         <div className="flex items-center gap-2 px-4 py-1.5 border-b border-[var(--border)]" style={{ backgroundColor: "var(--warning-alpha-5)" }}>
           <CircleAlert size={14} style={{ color: "var(--chart-3)" }} />
           <span style={{ fontSize: "var(--text-sm)", fontWeight: "var(--font-weight-medium)" as any, color: "var(--chart-3)" }}>
