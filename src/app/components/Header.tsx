@@ -122,8 +122,9 @@ export function Header({
   const [showSnackbar, setShowSnackbar] = useState(false);
   const [snackbarText, setSnackbarText] = useState("Розклад успішно опубліковано.");
 
-  // ── Dept send-flow (Всі відділи mode) ───────────────────────────────
+  // ── Dept action-flow (Всі відділи mode) ─────────────────────────────
   const [showDeptSendPopover, setShowDeptSendPopover] = useState(false);
+  const [showDeptActionModal, setShowDeptActionModal] = useState(false);
   const [pendingSendDeptId, setPendingSendDeptId] = useState<string | null>(null);
   const sendButtonRef = useRef<HTMLButtonElement>(null);
   const sendPopoverRef = useRef<HTMLDivElement>(null);
@@ -231,19 +232,17 @@ export function Header({
     }
   };
 
-  const handleDeptAction = (deptId: string, actionType: "send" | "approve" | "return") => {
+  // Called when a department row is clicked in the chooser popover
+  const handleDeptRowClick = (deptId: string) => {
     setShowDeptSendPopover(false);
-    const deptName = departments.find(d => d.id === deptId)?.name ?? "";
-    if (actionType === "send") {
+    const ds = departments.find(d => d.id === deptId)?.scheduleStatus;
+    if (!ds || ds === "draft" || ds === "revised") {
+      // draft/revised → run the existing validation/send flow
       handleDeptSend(deptId);
-    } else if (actionType === "approve") {
-      onDeptStatusChange?.(deptId, "approved");
-      setSnackbarText(`Графік затверджено${deptName ? ` (${deptName})` : ""}.`);
-      setShowSnackbar(true);
-    } else if (actionType === "return") {
-      onDeptStatusChange?.(deptId, "draft");
-      setSnackbarText(`Графік повернуто до чернетки${deptName ? ` (${deptName})` : ""}.`);
-      setShowSnackbar(true);
+    } else {
+      // pending/approved → open the dept action modal
+      setPendingSendDeptId(deptId);
+      setShowDeptActionModal(true);
     }
   };
 
@@ -489,7 +488,7 @@ export function Header({
           )}
         </>
       ) : (
-        /* ── Всі відділи mode: dept-actions chooser ── */
+        /* ── Всі відділи mode: dept chooser ── */
         departments.length > 0 ? (
           <div className="relative">
             <button
@@ -498,7 +497,7 @@ export function Header({
               onClick={handleDeptActionsClick}
             >
               <span style={{ fontSize: "var(--text-sm)", fontWeight: "var(--font-weight-medium)" as any, color: "var(--foreground)" }}>
-                Дії по відділах
+                Вибрати відділ
               </span>
               <ChevronDown
                 size={14}
@@ -510,7 +509,7 @@ export function Header({
               />
             </button>
 
-            {/* Dept actions popover */}
+            {/* Dept chooser popover */}
             {showDeptSendPopover && (
               <div
                 ref={sendPopoverRef}
@@ -518,7 +517,7 @@ export function Header({
                 style={{
                   backgroundColor: "var(--popover)",
                   boxShadow: "var(--elevation-md)",
-                  minWidth: 340,
+                  minWidth: 240,
                 }}
               >
                 {/* Popover header */}
@@ -533,39 +532,37 @@ export function Header({
                     textTransform: "uppercase" as any,
                     letterSpacing: "0.04em",
                   }}>
-                    Оберіть відділ і дію
+                    Оберіть відділ
                   </span>
                 </div>
 
-                {/* Dept + action rows */}
+                {/* Dept list — name + status, no action buttons */}
                 <div className="max-h-[260px] overflow-y-auto py-1">
                   {departments.map((dept, i) => {
                     const ds = dept.scheduleStatus;
-
-                    // Determine primary and secondary actions per dept status
-                    type DeptActionDef = { label: string; type: "send" | "approve" | "return"; primary: boolean };
-                    const actions: DeptActionDef[] = [];
-
-                    if (!ds || ds === "draft" || ds === "revised") {
-                      actions.push({ label: "Відправити на затвердження", type: "send", primary: true });
-                    } else if (ds === "pending") {
-                      actions.push({ label: "Затвердити", type: "approve", primary: true });
-                      actions.push({ label: "Повернути", type: "return", primary: false });
-                    } else if (ds === "approved") {
-                      actions.push({ label: "Повернути до чернетки", type: "return", primary: false });
-                    }
+                    // Status label + pill style
+                    const statusInfo: { label: string; color: string; bg: string } =
+                      ds === "pending"  ? { label: "На затвердженні", color: "var(--chart-3)",         bg: "var(--warning-alpha-8)" } :
+                      ds === "approved" ? { label: "Затверджено",     color: "var(--chart-2)",         bg: "var(--success-alpha-10)" } :
+                      ds === "revised"  ? { label: "Переглянуто",     color: "var(--primary)",         bg: "var(--primary-alpha-8)" } :
+                      /* draft / undefined */
+                                         { label: "Чернетка",         color: "var(--muted-foreground)", bg: "var(--muted)" };
 
                     return (
-                      <div
+                      <button
                         key={dept.id}
-                        className="flex items-center gap-2 px-3 py-2"
+                        className="flex items-center gap-2 w-full px-3 py-2 hover:bg-[var(--muted)] transition-colors"
                         style={{
                           borderTop: i > 0 ? "1px solid var(--border)" : undefined,
-                          minHeight: 40,
+                          border: "none",
+                          backgroundColor: "transparent",
+                          cursor: "pointer",
+                          minHeight: 38,
                         }}
+                        onClick={() => handleDeptRowClick(dept.id)}
                       >
                         <span
-                          className="flex-1 truncate"
+                          className="flex-1 text-left truncate"
                           style={{
                             fontSize: "var(--text-sm)",
                             fontWeight: "var(--font-weight-normal)" as any,
@@ -574,49 +571,19 @@ export function Header({
                         >
                           {dept.name}
                         </span>
-                        <div className="flex items-center gap-1 flex-shrink-0">
-                          {actions.map((action) => (
-                            <button
-                              key={action.type}
-                              className="px-2.5 py-1 rounded-[var(--radius-sm)] transition-colors"
-                              style={action.primary ? {
-                                fontSize: "var(--text-xs)",
-                                fontWeight: "var(--font-weight-semibold)" as any,
-                                color: "var(--background)",
-                                backgroundColor: "var(--foreground)",
-                                border: "none",
-                                cursor: "pointer",
-                                whiteSpace: "nowrap",
-                              } : {
-                                fontSize: "var(--text-xs)",
-                                fontWeight: "var(--font-weight-medium)" as any,
-                                color: "var(--muted-foreground)",
-                                backgroundColor: "transparent",
-                                border: "1px solid var(--border)",
-                                cursor: "pointer",
-                                whiteSpace: "nowrap",
-                              }}
-                              onMouseEnter={(e) => {
-                                if (action.primary) {
-                                  e.currentTarget.style.opacity = "0.85";
-                                } else {
-                                  e.currentTarget.style.backgroundColor = "var(--muted)";
-                                }
-                              }}
-                              onMouseLeave={(e) => {
-                                if (action.primary) {
-                                  e.currentTarget.style.opacity = "1";
-                                } else {
-                                  e.currentTarget.style.backgroundColor = "transparent";
-                                }
-                              }}
-                              onClick={() => handleDeptAction(dept.id, action.type)}
-                            >
-                              {action.label}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
+                        <span
+                          className="flex-shrink-0 px-1.5 py-px rounded-full"
+                          style={{
+                            fontSize: "var(--text-2xs)",
+                            fontWeight: "var(--font-weight-medium)" as any,
+                            color: statusInfo.color,
+                            backgroundColor: statusInfo.bg,
+                            whiteSpace: "nowrap",
+                          }}
+                        >
+                          {statusInfo.label}
+                        </span>
+                      </button>
                     );
                   })}
                 </div>
@@ -891,6 +858,91 @@ export function Header({
         }}
       />
     )}
+
+    {/* ── Dept Action Modal (pending / approved depts in Всі відділи mode) ── */}
+    {showDeptActionModal && pendingSendDeptId && (() => {
+      const dept = departments.find(d => d.id === pendingSendDeptId);
+      if (!dept) return null;
+      const ds = dept.scheduleStatus;
+      const canApprove = ds === "pending";
+      const canReturn  = ds === "pending" || ds === "approved";
+      const statusLabel =
+        ds === "pending"  ? "На затвердженні" :
+        ds === "approved" ? "Затверджено" : ds ?? "Чернетка";
+      const closeModal = () => { setShowDeptActionModal(false); setPendingSendDeptId(null); };
+      return (
+        <div
+          className="fixed inset-0 z-[100] flex items-center justify-center"
+          style={{ backgroundColor: "var(--overlay)" }}
+          onClick={closeModal}
+        >
+          <div
+            className="w-full max-w-[400px] mx-4 rounded-[var(--radius)] border border-[var(--border)]"
+            style={{ backgroundColor: "var(--card)", boxShadow: "var(--elevation-lg)" }}
+            onClick={e => e.stopPropagation()}
+          >
+            {/* Header */}
+            <div className="flex items-start justify-between px-5 pt-5 pb-1">
+              <div className="flex flex-col gap-1">
+                <span style={{ fontSize: "var(--text-lg)", fontWeight: "var(--font-weight-semibold)" as any, color: "var(--foreground)" }}>
+                  {dept.name}
+                </span>
+                <span style={{ fontSize: "var(--text-sm)", color: "var(--muted-foreground)" }}>
+                  {statusLabel}
+                </span>
+              </div>
+              <button
+                className="p-1 rounded-[var(--radius-sm)] hover:bg-[var(--muted)] transition-colors flex-shrink-0"
+                style={{ border: "none", backgroundColor: "transparent", cursor: "pointer" }}
+                onClick={closeModal}
+              >
+                <X size={16} style={{ color: "var(--muted-foreground)" }} />
+              </button>
+            </div>
+            {/* Actions footer */}
+            <div className="flex items-center justify-end gap-2 px-5 pb-5 pt-4">
+              <button
+                className="px-3 py-2 rounded-[var(--radius)] hover:bg-[var(--muted)] transition-colors"
+                style={{ fontSize: "var(--text-sm)", fontWeight: "var(--font-weight-medium)" as any, color: "var(--muted-foreground)", border: "none", backgroundColor: "transparent", cursor: "pointer" }}
+                onClick={closeModal}
+              >
+                Закрити
+              </button>
+              {canReturn && (
+                <button
+                  className="flex items-center gap-1.5 px-3 py-2 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--input-background)] hover:bg-[var(--muted)] transition-colors"
+                  style={{ fontSize: "var(--text-sm)", fontWeight: "var(--font-weight-medium)" as any, color: "var(--foreground)", cursor: "pointer" }}
+                  onClick={() => {
+                    onDeptStatusChange?.(dept.id, "draft");
+                    setSnackbarText(`Графік повернуто до чернетки (${dept.name}).`);
+                    setShowSnackbar(true);
+                    closeModal();
+                  }}
+                >
+                  <RotateCcw size={13} style={{ color: "var(--muted-foreground)" }} />
+                  Повернути до чернетки
+                </button>
+              )}
+              {canApprove && (
+                <button
+                  className="flex items-center gap-1.5 px-4 py-2 rounded-[var(--radius)] hover:opacity-90 transition-opacity"
+                  style={{ fontSize: "var(--text-sm)", fontWeight: "var(--font-weight-semibold)" as any, color: "var(--background)", backgroundColor: "var(--foreground)", border: "none", cursor: "pointer" }}
+                  onClick={() => {
+                    onDeptStatusChange?.(dept.id, "approved");
+                    setSnackbarText(`Графік затверджено (${dept.name}).`);
+                    setShowSnackbar(true);
+                    closeModal();
+                  }}
+                >
+                  <Check size={13} style={{ color: "var(--background)" }} />
+                  Затвердити
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      );
+    })()}
 
     {/* ── Snackbar notification ── */}
     {showSnackbar && (
