@@ -52,6 +52,10 @@ interface ValidationModalProps {
   onPublishAnyway: () => void;
   onShowOnSchedule: () => void;
   onProblemClick: (problem: ValidationProblem) => void;
+  /** Override the warnings-only subtitle line */
+  warningSubtitle?: string;
+  /** Override the publish CTA label */
+  publishLabel?: string;
 }
 
 export function ValidationModal({
@@ -60,6 +64,8 @@ export function ValidationModal({
   onPublishAnyway,
   onShowOnSchedule,
   onProblemClick,
+  warningSubtitle,
+  publishLabel,
 }: ValidationModalProps) {
   const errorProblems = useMemo(() => problems.filter((p) => p.severity === "error"), [problems]);
   const warningProblems = useMemo(() => problems.filter((p) => p.severity === "warning"), [problems]);
@@ -368,21 +374,6 @@ export function ValidationModal({
             >
               Закрити
             </button>
-            <button
-              className="flex items-center gap-2 px-4 py-2 rounded-[var(--radius)] transition-opacity hover:opacity-90"
-              style={{
-                fontSize: "var(--text-sm)",
-                fontWeight: "var(--font-weight-semibold)",
-                color: "var(--primary-foreground)",
-                backgroundColor: "var(--destructive)",
-                border: "none",
-                cursor: "pointer",
-              }}
-              onClick={onShowOnSchedule}
-            >
-              <Filter size={14} style={{ color: "var(--primary-foreground)" }} />
-              Показати проблеми на графіку
-            </button>
           </div>
         </div>
       </div>
@@ -439,7 +430,7 @@ export function ValidationModal({
                   color: "var(--muted-foreground)",
                 }}
               >
-                Попередження не блокують відправку графіку
+                {warningSubtitle ?? "Попередження не блокують відправку графіку"}
               </span>
             </div>
           </div>
@@ -500,21 +491,6 @@ export function ValidationModal({
           </button>
           <div className="flex items-center gap-2">
             <button
-              className="flex items-center gap-1.5 px-3 py-2 rounded-[var(--radius)] transition-colors hover:bg-[var(--muted)]"
-              style={{
-                fontSize: "var(--text-sm)",
-                fontWeight: "var(--font-weight-medium)",
-                color: "var(--primary)",
-                border: "1px solid var(--primary-alpha-25)",
-                backgroundColor: "transparent",
-                cursor: "pointer",
-              }}
-              onClick={onShowOnSchedule}
-            >
-              <Filter size={13} style={{ color: "var(--primary)" }} />
-              Показати на графіку
-            </button>
-            <button
               className="flex items-center gap-1.5 px-4 py-2 rounded-[var(--radius)] transition-opacity hover:opacity-90"
               style={{
                 fontSize: "var(--text-sm)",
@@ -527,7 +503,7 @@ export function ValidationModal({
               onClick={onPublishAnyway}
             >
               <Send size={14} style={{ color: "var(--primary-foreground)" }} />
-              Відправити все одно
+              {publishLabel ?? "Відправити все одно"}
             </button>
           </div>
         </div>

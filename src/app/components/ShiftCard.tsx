@@ -11,6 +11,7 @@ import {
   ArrowRightLeft,
   Send,
   AlertTriangle,
+  Clock,
 } from "lucide-react";
 import { getSubUnitColor } from "./subUnitColors";
 
@@ -47,6 +48,8 @@ export interface ShiftData {
   marketplaceSource?: boolean;
   /** Proposal lifecycle: pending = sent to employee (✈), accepted = employee confirmed (⇄) */
   proposalStatus?: "pending" | "accepted";
+  /** Unix ms timestamp when the proposal was sent; used to drive the 8h expiry countdown */
+  proposalSentAt?: number;
   absenceLabel?: string;
   actualTimeRange?: string;
   actualSubUnits?: { time: string; unit: string }[];
@@ -121,11 +124,59 @@ const STATUS_CONFIG: Record<
 
 /**
  * Proposal-aware indicator:
- * - proposalStatus === 'pending' → Send (paper plane) icon
+ * - proposalStatus === 'pending' + proposalSentAt → unified chip: [Send icon] Ще 2г
+ * - proposalStatus === 'pending' (no sentAt) → Send icon only
  * - proposalStatus === 'accepted' or regular marketplace → ArrowRightLeft icon
  */
 function MarketplaceIndicator({ shift }: { shift: ShiftData }) {
   const isPendingProposal = shift.proposalStatus === "pending";
+  const hasSentAt = isPendingProposal && shift.proposalSentAt != null;
+
+  // Inline timer state for pending proposals with a sentAt
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!hasSentAt) return;
+    const id = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(id);
+  }, [hasSentAt]);
+
+  if (isPendingProposal && hasSentAt) {
+    const remainingMs = shift.proposalSentAt! + PROPOSAL_DURATION_MS - now;
+    const isExpired = remainingMs <= 0;
+    const totalMinutes = isExpired ? 0 : Math.ceil(remainingMs / 60_000);
+    const hoursLeft = Math.floor(totalMinutes / 60);
+    const minutesLeft = totalMinutes % 60;
+    const isUrgent = !isExpired && remainingMs < 60 * 60 * 1000;
+    const chipColor = isUrgent ? "var(--warning)" : "var(--primary)";
+    const timeLabel = isExpired
+      ? ""
+      : hoursLeft > 0
+        ? `${hoursLeft}г`
+        : `${minutesLeft}хв`;
+
+    return (
+      <span
+        title="Персональна пропозиція — час до закінчення"
+        className="inline-flex items-center gap-0.5 flex-shrink-0 cursor-default"
+      >
+        <Send size={11} style={{ color: chipColor, flexShrink: 0 }} />
+        {!isExpired && (
+          <span
+            style={{
+              fontSize: "var(--text-3xs)",
+              color: chipColor,
+              fontVariantNumeric: "tabular-nums",
+              fontWeight: isUrgent ? ("var(--font-weight-medium)" as any) : ("var(--font-weight-normal)" as any),
+              whiteSpace: "nowrap",
+            }}
+          >
+            {timeLabel}
+          </span>
+        )}
+      </span>
+    );
+  }
+
   return (
     <span
       title={isPendingProposal ? "Пропозиція надіслана" : "Зміна з біржі"}
@@ -144,6 +195,63 @@ function hasMarketplaceSignal(shift: ShiftData): boolean {
   return !!(shift.marketplaceSource || shift.exchangeStatus === "on-exchange" || shift.proposalStatus);
 }
 
+// ── Proposal expiry timer ─────────────────────────────────────────────
+
+export const PROPOSAL_DURATION_MS = 8 * 60 * 60 * 1000; // 8 hours
+
+/**
+ * Drawer-level proposal timer row.
+ * Shows: [Send icon] Активна ще X год Y хв
+ * Used only inside the drawer status card for pending proposals.
+ */
+export function ProposalTimerBadge({ proposalSentAt }: { proposalSentAt: number }) {
+  const [now, setNow] = useState(() => Date.now());
+
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(id);
+  }, []);
+
+  const remainingMs = proposalSentAt + PROPOSAL_DURATION_MS - now;
+  if (remainingMs <= 0) return null; // expired — App handles the state transition
+
+  const totalMinutes = Math.ceil(remainingMs / 60_000);
+  const hoursLeft = Math.floor(totalMinutes / 60);
+  const minutesLeft = totalMinutes % 60;
+  const isUrgent = remainingMs < 60 * 60 * 1000; // < 1 hour
+
+  const color = isUrgent ? "var(--warning)" : "var(--muted-foreground)";
+
+  let timeLabel: string;
+  if (hoursLeft > 0 && minutesLeft > 0) {
+    timeLabel = `${hoursLeft} год ${minutesLeft} хв`;
+  } else if (hoursLeft > 0) {
+    timeLabel = `${hoursLeft} год`;
+  } else {
+    timeLabel = `${minutesLeft} хв`;
+  }
+
+  return (
+    <span
+      className="inline-flex items-center gap-1 flex-shrink-0"
+      title={`Персональна пропозиція активна ще ${timeLabel}`}
+    >
+      <Clock size={11} style={{ color, flexShrink: 0 }} />
+      <span
+        style={{
+          fontSize: "var(--text-xs)",
+          color,
+          fontVariantNumeric: "tabular-nums",
+          fontWeight: isUrgent ? ("var(--font-weight-medium)" as any) : ("var(--font-weight-normal)" as any),
+          whiteSpace: "nowrap",
+        }}
+      >
+        {`Активна ще ${timeLabel}`}
+      </span>
+    </span>
+  );
+}
+
 // ── Row 2: Unit name + badge (no break here) ─────────────────────────
 
 const UNIT_NAME_MAX_CHARS = 20;
@@ -154,44 +262,132 @@ function truncateUnitName(name: string): string {
   return name.slice(0, UNIT_NAME_MAX_CHARS - 1).trimEnd() + "\u2026";
 }
 
+/**
+ * Three display modes for section names on a shift card:
+ *   "full"      — all names fit: "Касир ЦК · Каса"
+ *   "truncated" — first name truncates, suffix is pinned: "Касир Ц… · ще 1 діл."
+ *   "compact"   — not even the suffix fits: "2 діл."
+ *
+ * Decision is made by comparing two off-screen probes against container width.
+ * A ResizeObserver keeps the decision current when the column resizes.
+ */
 function SubUnitRow({ subUnits }: { subUnits: { time: string; unit: string }[] }) {
-  if (subUnits.length === 0) return null;
-  const primary = subUnits[0].unit;
-  const extra = subUnits.length - 1;
+  const primary = subUnits[0]?.unit ?? "";
+  const extra = subUnits.length > 1 ? subUnits.length - 1 : 0;
+  const primaryDisplay = truncateUnitName(primary);
+  const secondName = extra === 1 ? subUnits[1].unit : null;
+  const suffixText = ` · ще ${extra} діл.`;
+  const compactText = `${subUnits.length} діл.`;
 
-  return (
-    <div className="flex items-baseline gap-1 min-w-0">
-      <span
-        title={primary}
-        style={{
-          fontSize: "var(--text-xs)",
-          fontWeight: "var(--font-weight-normal)" as any,
-          color: "var(--muted-foreground)",
-          lineHeight: 1.35,
-          whiteSpace: "nowrap",
-          overflow: "hidden",
-          textOverflow: "ellipsis",
-          minWidth: 0,
-          maxWidth: "100%",
-          display: "block",
-        }}
-      >
-        {truncateUnitName(primary)}
-      </span>
-      {extra > 0 && (
-        <span
-          className="inline-flex items-center px-1 py-px rounded-[var(--radius-sm)] flex-shrink-0"
-          style={{
-            fontSize: "var(--text-2xs)",
-            fontWeight: "var(--font-weight-medium)" as any,
-            color: "var(--muted-foreground)",
-            backgroundColor: "var(--border)",
-            lineHeight: 1.4,
-          }}
-        >
-          +{extra}
+  type DisplayMode = "full" | "truncated" | "compact";
+  const [mode, setMode] = useState<DisplayMode>("truncated");
+  const containerRef = useRef<HTMLDivElement>(null);
+  // probeFullRef  — measures: primaryDisplay + " · " + secondName  (text-xs)
+  // probeSuffixRef — measures: suffixText  (text-2xs, matches actual rendered size)
+  const probeFullRef = useRef<HTMLSpanElement>(null);
+  const probeSuffixRef = useRef<HTMLSpanElement>(null);
+
+  useEffect(() => {
+    if (extra === 0) return;
+    const check = () => {
+      const container = containerRef.current;
+      const suffixProbe = probeSuffixRef.current;
+      if (!container || !suffixProbe) return;
+      const available = container.offsetWidth;
+      const suffixW = suffixProbe.offsetWidth;
+      // Not even the suffix fits → compact count only
+      if (suffixW >= available) { setMode("compact"); return; }
+      // Suffix fits — check if the full combined text also fits (2-unit case only)
+      if (secondName && probeFullRef.current) {
+        const fullW = probeFullRef.current.offsetWidth;
+        setMode(fullW <= available ? "full" : "truncated");
+      } else {
+        setMode("truncated");
+      }
+    };
+    check();
+    const ro = new ResizeObserver(check);
+    if (containerRef.current) ro.observe(containerRef.current);
+    return () => ro.disconnect();
+  }, [extra, primaryDisplay, secondName, suffixText]);
+
+  if (subUnits.length === 0) return null;
+
+  // One style for the entire line in every state — content changes, typography does not
+  const lineStyle: React.CSSProperties = {
+    fontSize: "var(--text-xs)",
+    fontWeight: "var(--font-weight-normal)" as any,
+    color: "var(--muted-foreground)",
+    lineHeight: 1.35,
+  };
+  const probeBase: React.CSSProperties = {
+    position: "fixed", top: -9999, left: -9999,
+    visibility: "hidden", pointerEvents: "none", whiteSpace: "nowrap",
+    fontSize: "var(--text-xs)",
+    fontWeight: "var(--font-weight-normal)" as any,
+  };
+  const title = subUnits.map((su) => su.unit).join(" · ");
+
+  // Off-screen probes — position:fixed escapes overflow:hidden clipping
+  const probes = extra > 0 && (
+    <>
+      {secondName && (
+        <span ref={probeFullRef} aria-hidden style={probeBase}>
+          {primaryDisplay} · {secondName}
         </span>
       )}
+      <span ref={probeSuffixRef} aria-hidden style={probeBase}>
+        {suffixText}
+      </span>
+    </>
+  );
+
+  // ── Single unit: simple truncating line ──
+  if (extra === 0) {
+    return (
+      <div ref={containerRef} className="min-w-0" title={primary}
+        style={{ ...lineStyle, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+        {primaryDisplay}
+      </div>
+    );
+  }
+
+  // ── Compact: not enough space even for suffix ──
+  if (mode === "compact") {
+    return (
+      <div ref={containerRef} className="min-w-0" title={title}
+        style={{ ...lineStyle, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+        {compactText}
+        {probes}
+      </div>
+    );
+  }
+
+  // ── Full: both names shown inline (2-unit case) ──
+  if (mode === "full" && secondName) {
+    return (
+      <div ref={containerRef} className="min-w-0" title={title}
+        style={{ ...lineStyle, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+        {primaryDisplay} · {secondName}
+        {probes}
+      </div>
+    );
+  }
+
+  // ── Truncated: first name shrinks to make room, suffix stays directly adjacent ──
+  // flexGrow:0 → first span never expands to fill space (prevents suffix being pushed right)
+  // flexShrink:1 → first span shrinks when container is narrow (triggers ellipsis)
+  // flexShrink:0 on suffix → suffix never compresses, always visible after the name
+  return (
+    <div ref={containerRef} className="min-w-0" title={title}
+      style={{ ...lineStyle, display: "flex", overflow: "hidden" }}>
+      <span style={{ ...lineStyle, flexGrow: 0, flexShrink: 1, minWidth: 0, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+        {primaryDisplay}
+      </span>
+      <span style={{ ...lineStyle, flexShrink: 0, whiteSpace: "nowrap" }}>
+        {suffixText}
+      </span>
+      {probes}
     </div>
   );
 }
@@ -451,6 +647,8 @@ interface ShiftCardProps {
   draggable?: boolean;
   validationLevel?: "error" | "warning" | null;
   validationMessage?: string;
+  /** When true: view-only state — muted appearance, no hover affordance, no drag */
+  readOnly?: boolean;
 }
 
 export function ShiftCard({
@@ -463,6 +661,7 @@ export function ShiftCard({
   draggable = false,
   validationLevel = null,
   validationMessage = "",
+  readOnly = false,
 }: ShiftCardProps) {
   const status = shift.status || "normal";
   const config = STATUS_CONFIG[status] || STATUS_CONFIG.normal;
@@ -616,7 +815,7 @@ export function ShiftCard({
         ref={combinedRef}
         onClick={onClick}
         onContextMenu={onContextMenu}
-        className={`w-full text-left rounded-[var(--radius)] px-1 py-1 cursor-pointer transition-shadow hover:shadow-[var(--elevation-sm)] ${showRing ? "ring-2 ring-[var(--ring)]" : ""}`}
+        className={`w-full text-left rounded-[var(--radius)] px-1 py-1 transition-shadow ${!readOnly ? "cursor-pointer hover:shadow-[var(--elevation-sm)]" : ""} ${showRing ? "ring-2 ring-[var(--ring)]" : ""}`}
         style={{
           minHeight: 0,
           overflow: "hidden",

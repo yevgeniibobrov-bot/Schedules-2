@@ -365,12 +365,16 @@ function DayCell({
   onShiftClick, onShiftContextMenu, onEmptyCellClick, onDrop, onCellContextMenu, readOnly = false,
 }: DayCellProps) {
   const [hovered, setHovered] = useState(false);
+  // Separate state for the right-side add-shift zone so its hover doesn't bleed into
+  // the shift card area or the whole-cell empty-state hover.
+  const [addZoneHovered, setAddZoneHovered] = useState(false);
   const blocked = hasBlockingShift(shifts);
 
   const [{ isOver, canDrop, dragItem }, dropRef] = useDrop(
     () => ({
       accept: [SHIFT_DND_TYPE, OPEN_SHIFT_DND_TYPE],
       canDrop: (item: DragItem) => {
+        if (readOnly) return false;
         if (item.sourceType === "employee" && item.sourceEmployeeId === employee.id && item.sourceDayIndex === dayIndex) return false;
         if (blocked) return false;
         return true;
@@ -382,7 +386,7 @@ function DayCell({
         dragItem: monitor.getItem() as DragItem | null,
       }),
     }),
-    [employee.id, dayIndex, shifts, onDrop, blocked]
+    [employee.id, dayIndex, shifts, onDrop, blocked, readOnly]
   );
 
   const hasConflict = isOver && canDrop && dragItem ? wouldOverlap(dragItem.shift, shifts) : false;
@@ -448,8 +452,14 @@ function DayCell({
               <ShiftCard
                 shift={shift} isSelected={selectedShiftId === shift.id}
                 onClick={() => onShiftClick(shift, employee, dept)}
-                onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); onShiftContextMenu(e, shift, employee, dept); }}
-                employeeId={employee.id} dayIndex={dayIndex} draggable={!isFact && !readOnly && !isBlockingStatus(shift.status)}
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  if (!readOnly) onShiftContextMenu(e, shift, employee, dept);
+                }}
+                employeeId={employee.id} dayIndex={dayIndex}
+                draggable={!isFact && !readOnly && !isBlockingStatus(shift.status)}
+                readOnly={readOnly}
                 {...computeShiftValidation(shift, shifts, employee, dayIndex)}
               />
             </div>
@@ -457,6 +467,38 @@ function DayCell({
         })}
 
       </div>
+      {/* Add-shift zone: narrow strip on the right reserved margin.
+          Only visible when the cell already has at least one shift — the empty-cell
+          affordance below handles the fully-empty case. Hover is local to this strip
+          so it cannot be confused with the shift-card hover state. */}
+      {!isEmpty && !hasOnlyAbsences && !isFact && !blocked && !isOver && !readOnly && (
+        <div
+          className="absolute top-0 bottom-0 right-0 flex items-center justify-center cursor-pointer"
+          style={{
+            width: 14,
+            backgroundColor: addZoneHovered ? "var(--primary-alpha-8)" : "transparent",
+            borderLeft: addZoneHovered ? "1px solid var(--primary-alpha-20)" : "1px solid transparent",
+            transition: "background-color 0.12s, border-color 0.12s",
+            borderRadius: "0 var(--radius-sm) var(--radius-sm) 0",
+          }}
+          onMouseEnter={() => setAddZoneHovered(true)}
+          onMouseLeave={() => setAddZoneHovered(false)}
+          onClick={(e) => {
+            e.stopPropagation();
+            onEmptyCellClick(employee, dayIndex, dept);
+          }}
+          title="Додати ще одну зміну"
+        >
+          <Plus
+            size={11}
+            style={{
+              color: "var(--primary)",
+              opacity: addZoneHovered ? 1 : 0,
+              transition: "opacity 0.12s",
+            }}
+          />
+        </div>
+      )}
       {/* Empty cell: full-area hover hint with centered "+" */}
       {(isEmpty || hasOnlyAbsences) && !isFact && !blocked && !isOver && !readOnly && (
         <div
@@ -665,6 +707,17 @@ function computeEfficiency(
     return { efficiency: 100, status: "ok", description: "" };
   }
 
+  // If every section with a real target is exactly balanced (scheduled === forecast),
+  // the distribution is inherently efficient — section targets are fully and precisely met.
+  // The continuous weighted-demand model is designed to catch real under/overstaffing;
+  // it should not penalise a day where every section plan is exactly satisfied.
+  if (dept.resourceControl?.subUnits.every((su) => {
+    const d = su.daily[dayIndex];
+    return d.forecast === 0 || d.scheduled === d.forecast;
+  })) {
+    return { efficiency: 100, status: "ok", description: "" };
+  }
+
   const avgDeviation = totalDeviation / validSlots;
   const efficiency = Math.round(Math.max(0, 100 * (1 - avgDeviation)));
 
@@ -678,10 +731,10 @@ function computeEfficiency(
     const parts: string[] = [];
     const surplusRange = findPrimaryImbalanceRange(slotDeltas, "surplus");
     const deficitRange = findPrimaryImbalanceRange(slotDeltas, "deficit");
-    if (surplusRange) parts.push(`надлишок у ${surplusRange}`);
-    if (deficitRange) parts.push(`нестача у ${deficitRange}`);
+    if (surplusRange) parts.push(`надлишок ${surplusRange}`);
+    if (deficitRange) parts.push(`нестача ${deficitRange}`);
     if (parts.length > 0) {
-      description = parts.join(", ");
+      description = parts.join(" · ");
     } else {
       description = "нерівномірний розподіл годин";
     }
@@ -744,29 +797,67 @@ function ResourcePopover({ dept, rc, dayIndex, dayLabel, days, isFact, onClose, 
   const effBadgeBg = eff.status === "ok" ? "var(--success-alpha-12)" : eff.status === "warn" ? "var(--warning-alpha-10)" : "var(--destructive-alpha-10)";
   const effStatusLabel = eff.status === "ok" ? "OK" : eff.status === "warn" ? "Увага" : "Проблема";
 
-  // Combined overall status — coverage is the ONLY driver for the banner.
-  // Efficiency is informational only and does NOT affect the banner status.
+  // Combined overall status — coverage is the primary driver
   const combined = coverageStatus;
-  const combinedText = combined === "ok" ? "День у нормі" : combined === "warning" ? "Є відхилення" : "Потребує уваги";
   const combinedColor = combined === "ok" ? "var(--chart-2)" : combined === "warning" ? "var(--chart-3)" : "var(--destructive)";
-  const combinedBg = combined === "ok" ? "var(--success-alpha-5)" : combined === "warning" ? "var(--warning-alpha-5)" : "var(--destructive-alpha-5)";
 
-  const planLabel = isFact ? "Факт" : "План";
+  // Label for the scheduled/graphik column
+  const graphikLabel = isFact ? "Факт" : "Графік";
 
-  // Shared section label style
-  const sectionLabel: React.CSSProperties = {
-    fontSize: 10,
-    fontWeight: "var(--font-weight-semibold)" as any,
-    color: "var(--muted-foreground)",
-    textTransform: "uppercase",
-    letterSpacing: "0.05em",
-  };
-  // Shared badge style (no dot — consistent for both sections)
-  const badge = (color: string, bg: string, text: string) => (
-    <span className="px-1.5 py-px rounded-full" style={{ fontSize: "var(--text-2xs)", fontWeight: "var(--font-weight-semibold)" as any, color, backgroundColor: bg }}>
-      {text}
-    </span>
+  // ── Build diagnostic status message ──
+  // A real section problem requires a non-zero forecast target AND a non-zero delta.
+  // Rows where forecast=0 have no target set — any scheduled hours are not a "deviation".
+  const badUnits = rc.subUnits
+    .map((su) => ({ su, m: computeMetrics(su) }))
+    .filter(({ m }) => m.forecast > 0 && m.delta !== 0)
+    .sort((a, b) => Math.abs(b.m.delta) - Math.abs(a.m.delta));
+
+  // "Not planned yet" — Графік = 0 AND no shifts assigned for this day.
+  // Must not be shown as an error; it's a neutral pending/empty state.
+  const hasAnyShifts = dept.employees.some(
+    (emp) => ((emp.shifts as Record<string, unknown[]>)[String(dayIndex)] ?? []).length > 0
   );
+  const isNotPlanned = deptMetrics.scheduled === 0 && !hasAnyShifts;
+
+  // "ok" when volume coverage is full AND no serious distribution problems (efficiency ≥ 70%)
+  // AND no section rows with real targets show deficits or surpluses.
+  // "warn"-tier efficiency (70–85%) is acceptable — integer shifts can't perfectly match a
+  // weighted demand curve, so marginal deviations are not surfaced as problems here.
+  // Only "problem"-tier efficiency (<70%) triggers the hourly-skew diagnostic copy.
+  // badUnits already filters to forecast>0 rows only, so this guards real section imbalances.
+  const isOk = !isNotPlanned && combined === "ok" && eff.status !== "problem" && badUnits.length === 0;
+
+  let statusText = "";
+  let statusExtra = 0;
+  let statusIcon: React.ReactNode;
+
+  // Priority: 1. not planned yet  2. fully OK  3. problem diagnostic
+  if (isNotPlanned) {
+    // Neutral pending state — the day simply hasn't been planned, not an error
+    statusIcon = <Clock size={13} style={{ color: "var(--muted-foreground)", flexShrink: 0 }} />;
+    statusText = "На день ще нічого не заплановано";
+  } else if (isOk) {
+    statusIcon = <CheckCircle2 size={13} style={{ color: "var(--chart-2)", flexShrink: 0 }} />;
+    statusText = "День у нормі";
+  } else if (combined !== "ok") {
+    statusIcon = combined === "warning"
+      ? <AlertTriangle size={13} style={{ color: "var(--chart-3)", flexShrink: 0 }} />
+      : <CircleAlert size={13} style={{ color: "var(--destructive)", flexShrink: 0 }} />;
+    if (badUnits.length > 0) {
+      const { su, m } = badUnits[0];
+      const type = m.delta < 0 ? "нестача" : "надлишок";
+      const amt = Math.abs(m.delta);
+      statusText = `${su.name}: ${type} ${amt}г`;
+      statusExtra = badUnits.length - 1;
+    } else {
+      const d = deptMetrics.delta;
+      statusText = d < 0 ? `Нестача ${Math.abs(d)}г` : `Надлишок ${d}г`;
+    }
+  } else {
+    // Volume OK but efficiency is "problem" (<70%) — real hourly-skew diagnostic
+    statusIcon = <AlertTriangle size={13} style={{ color: "var(--chart-3)", flexShrink: 0 }} />;
+    statusText = eff.description || "нерівномірний розподіл годин";
+  }
 
   return (
     <div
@@ -776,88 +867,88 @@ function ResourcePopover({ dept, rc, dayIndex, dayLabel, days, isFact, onClose, 
       onMouseEnter={onMouseEnter}
       onMouseLeave={onMouseLeave}
     >
-      {/* ── Header: dept name + close ── */}
-      <div className="flex items-center justify-between px-3 py-1.5 border-b border-[var(--border)]" style={{ backgroundColor: "var(--muted)" }}>
-        <span style={{ fontSize: "var(--text-sm)", fontWeight: "var(--font-weight-semibold)" as any, color: "var(--foreground)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-          {dept.name}
-        </span>
+      {/* ── 1. Header: date | dept name + close ── */}
+      <div className="flex items-center justify-between px-3 py-2 border-b border-[var(--border)]" style={{ backgroundColor: "var(--muted)" }}>
+        <div className="flex items-center gap-2 min-w-0">
+          <span style={{ fontSize: "var(--text-xs)", fontWeight: "var(--font-weight-semibold)" as any, color: "var(--foreground)", flexShrink: 0, lineHeight: 1.4 }}>{dayLabel}</span>
+          <span style={{ width: 1, height: 12, backgroundColor: "var(--border)", flexShrink: 0, display: "inline-block" }} />
+          <span style={{ fontSize: "var(--text-xs)", fontWeight: "var(--font-weight-normal)" as any, color: "var(--muted-foreground)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", lineHeight: 1.4 }}>{dept.name}</span>
+        </div>
         <button onClick={onClose} className="p-0.5 rounded-[var(--radius-sm)] hover:bg-[var(--border)] transition-colors flex-shrink-0 ml-2">
-          <X size={14} style={{ color: "var(--muted-foreground)" }} />
+          <X size={13} style={{ color: "var(--muted-foreground)" }} />
         </button>
       </div>
 
-      {/* ── Day label + metric chips ── */}
-      <div style={{ padding: "5px 12px", borderBottom: "1px solid var(--border)" }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-          <span style={{ fontSize: "var(--text-xs)", fontWeight: "var(--font-weight-medium)" as any, color: "var(--foreground)" }}>
-            {dayLabel}
+      {/* ── 2+3. Metrics chips + Status (no divider between them) ── */}
+      <div style={{ padding: "8px 14px 9px", borderBottom: "1px solid var(--border)" }}>
+        <div style={{ display: "flex", gap: 4, marginBottom: 7 }}>
+          <span className="px-1.5 py-px rounded-full" style={{ fontSize: "var(--text-2xs)", fontWeight: "var(--font-weight-medium)" as any, color: coverageColor, backgroundColor: coverageBadgeBg, whiteSpace: "nowrap" }}>
+            Покриття {coveragePct}%
           </span>
-          <div style={{ marginLeft: "auto", display: "flex", gap: 4, flexShrink: 0 }}>
-            <span className="px-1.5 py-px rounded-full" style={{ fontSize: "var(--text-2xs)", fontWeight: "var(--font-weight-medium)" as any, color: coverageColor, backgroundColor: coverageBadgeBg, whiteSpace: "nowrap" }}>
-              Покриття {coveragePct}%
-            </span>
-            <span className="px-1.5 py-px rounded-full" style={{ fontSize: "var(--text-2xs)", fontWeight: "var(--font-weight-medium)" as any, color: effColor, backgroundColor: effBadgeBg, whiteSpace: "nowrap" }}>
-              Ефективність {eff.efficiency}%
-            </span>
-          </div>
+          <span className="px-1.5 py-px rounded-full" style={{ fontSize: "var(--text-2xs)", fontWeight: "var(--font-weight-medium)" as any, color: effColor, backgroundColor: effBadgeBg, whiteSpace: "nowrap" }}>
+            Ефективність {eff.efficiency}%
+          </span>
         </div>
-        {eff.status !== "ok" && (
-          <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 2 }}>
-            <span style={{ fontSize: 9, color: "var(--chart-3)", lineHeight: 1.2 }}>
-              Є перекоси по годинах
-            </span>
-          </div>
-        )}
+        <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
+          {statusIcon}
+          <span style={{ fontSize: "var(--text-xs)", fontWeight: "var(--font-weight-normal)" as any, color: isNotPlanned ? "var(--muted-foreground)" : isOk ? "var(--chart-2)" : combinedColor, lineHeight: 1.3, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+            {statusText}
+            {statusExtra > 0 && (
+              <span style={{ fontSize: "var(--text-xs)", fontWeight: "var(--font-weight-normal)" as any, color: "var(--muted-foreground)", lineHeight: 1.3 }}>{` · ще ${statusExtra}`}</span>
+            )}
+          </span>
+        </div>
       </div>
 
-      {/* ── Summary totals ── */}
-      <div style={{ padding: "5px 12px", borderBottom: "1px solid var(--border)", display: "flex", gap: 12, alignItems: "baseline" }}>
-        <span style={{ fontSize: "var(--text-xs)", color: "var(--muted-foreground)" }}>
-          Прогноз: <span style={{ fontWeight: "var(--font-weight-medium)" as any, color: "var(--foreground)" }}>{deptMetrics.forecast}г</span>
-        </span>
-        <span style={{ fontSize: "var(--text-xs)", color: "var(--muted-foreground)" }}>
-          {planLabel}: <span style={{ fontWeight: "var(--font-weight-medium)" as any, color: "var(--foreground)" }}>{deptMetrics.scheduled}г</span>
-        </span>
-        <span style={{ fontSize: "var(--text-xs)", color: "var(--muted-foreground)" }}>
-          Різн.: <span style={{ fontWeight: "var(--font-weight-medium)" as any, color: deltaColor(deptMetrics.delta) }}>{fmtDelta(deptMetrics.delta)}</span>
-        </span>
+      {/* ── 4. Dept summary ── */}
+      <div style={{ padding: "7px 14px", borderBottom: rc.subUnits.length > 0 ? "1px solid var(--border)" : "none" }}>
+        <div style={{ display: "flex", gap: 12, alignItems: "baseline" }}>
+          <span style={{ fontSize: "var(--text-2xs)", color: "var(--muted-foreground)" }}>
+            План: <span style={{ fontWeight: "var(--font-weight-medium)" as any, fontSize: "var(--text-2xs)", color: "var(--foreground)" }}>{deptMetrics.forecast}г</span>
+          </span>
+          <span style={{ fontSize: "var(--text-2xs)", color: "var(--muted-foreground)" }}>
+            {graphikLabel}: <span style={{ fontWeight: "var(--font-weight-medium)" as any, fontSize: "var(--text-2xs)", color: "var(--foreground)" }}>{deptMetrics.scheduled}г</span>
+          </span>
+          <span style={{ fontSize: "var(--text-2xs)", color: "var(--muted-foreground)" }}>
+            Різн.: <span style={{ fontWeight: "var(--font-weight-medium)" as any, fontSize: "var(--text-2xs)", color: deltaColor(deptMetrics.delta) }}>{fmtDelta(deptMetrics.delta)}</span>
+          </span>
+        </div>
       </div>
 
-      {/* ── Sub-unit breakdown with column headers ── */}
+      {/* ── 5. Section-level table ── */}
       {rc.subUnits.length > 0 && (
-        <div style={{ maxHeight: 180, overflowY: "auto", padding: "0 12px 4px" }}>
+        <div style={{ maxHeight: 180, overflowY: "auto", padding: "0 14px 8px" }}>
           {/* Column headers */}
-          <div className="flex items-center" style={{ padding: "4px 0 3px", borderBottom: "1px solid var(--border)" }}>
-            <span className="flex-1" style={{ fontSize: "var(--text-2xs)", color: "var(--muted-foreground)", fontWeight: "var(--font-weight-medium)" as any }}>
-              Дільниця
-            </span>
+          <div className="flex items-center" style={{ padding: "6px 0 4px", borderBottom: "1px solid var(--border)" }}>
+            <span className="flex-1" style={{ fontSize: "var(--text-2xs)", color: "var(--muted-foreground)", fontWeight: "var(--font-weight-normal)" as any }}>Дільниця</span>
             <div className="flex flex-shrink-0" style={{ width: 126 }}>
-              <span className="w-[42px] text-right" style={{ fontSize: "var(--text-2xs)", color: "var(--muted-foreground)", fontWeight: "var(--font-weight-medium)" as any }}>Прогн.</span>
-              <span className="w-[42px] text-right" style={{ fontSize: "var(--text-2xs)", color: "var(--muted-foreground)", fontWeight: "var(--font-weight-medium)" as any }}>{planLabel}</span>
-              <span className="w-[42px] text-right" style={{ fontSize: "var(--text-2xs)", color: "var(--muted-foreground)", fontWeight: "var(--font-weight-medium)" as any }}>Різн.</span>
+              <span className="w-[42px] text-right" style={{ fontSize: "var(--text-2xs)", color: "var(--muted-foreground)", fontWeight: "var(--font-weight-normal)" as any }}>План</span>
+              <span className="w-[42px] text-right" style={{ fontSize: "var(--text-2xs)", color: "var(--muted-foreground)", fontWeight: "var(--font-weight-normal)" as any }}>{graphikLabel}</span>
+              <span className="w-[42px] text-right" style={{ fontSize: "var(--text-2xs)", color: "var(--muted-foreground)", fontWeight: "var(--font-weight-normal)" as any }}>Різн.</span>
             </div>
           </div>
           {/* Data rows */}
           {rc.subUnits.map((su) => {
             const m = computeMetrics(su);
+            // Only highlight rows that have a real forecast target and a real deviation.
+            // forecast=0 means "no target set" — any scheduled hours are not a problem.
+            const hasTarget = m.forecast > 0;
+            const rowBg = hasTarget && m.delta < 0 ? "var(--destructive-alpha-8)"
+              : hasTarget && m.delta > 0 ? "var(--success-alpha-8)"
+              : "transparent";
             return (
-              <div key={su.name} className="flex items-center rounded-[var(--radius-sm)]" style={{ backgroundColor: heatmapBg(m.delta), padding: "6px 0" }}>
-                <span className="flex-1 truncate" style={{ fontSize: "var(--text-xs)", color: "var(--foreground)" }}>
-                  {su.name}
-                </span>
+              <div key={su.name} className="flex items-center rounded-[var(--radius-sm)]" style={{ backgroundColor: rowBg, padding: "5px 4px", marginTop: 2 }}>
+                <span className="flex-1 truncate" style={{ fontSize: "var(--text-xs)", color: "var(--foreground)" }}>{su.name}</span>
                 <div className="flex flex-shrink-0" style={{ width: 126 }}>
                   <span className="w-[42px] text-right" style={{ fontSize: "var(--text-xs)", color: "var(--muted-foreground)" }}>{m.forecast}г</span>
-                  <span className="w-[42px] text-right" style={{ fontSize: "var(--text-xs)", fontWeight: "var(--font-weight-medium)", color: "var(--foreground)" }}>{m.scheduled}г</span>
-                  <span className="w-[42px] text-right" style={{ fontSize: "var(--text-xs)", fontWeight: "var(--font-weight-semibold)", color: deltaColor(m.delta) }}>
-                    {fmtDelta(m.delta)}
-                  </span>
+                  <span className="w-[42px] text-right" style={{ fontSize: "var(--text-xs)", fontWeight: "var(--font-weight-normal)" as any, color: "var(--foreground)" }}>{m.scheduled}г</span>
+                  <span className="w-[42px] text-right" style={{ fontSize: "var(--text-xs)", fontWeight: "var(--font-weight-medium)" as any, color: hasTarget ? deltaColor(m.delta) : "var(--muted-foreground)" }}>{fmtDelta(m.delta)}</span>
                 </div>
               </div>
             );
           })}
         </div>
       )}
-
     </div>
   );
 }
@@ -910,10 +1001,9 @@ function ResourceSummaryRow({
         <div className="flex items-center gap-2">
           <BarChart3 size={13} style={{ color: "var(--muted-foreground)" }} />
           <div className="flex items-center gap-1">
-            <span style={{ fontSize: "var(--text-xs)", color: "var(--muted-foreground)" }}>Прогноз</span>
+            <span style={{ fontSize: "var(--text-xs)", color: "var(--muted-foreground)" }}>План / Графік</span>
             <span style={{ fontSize: "var(--text-xs)", fontWeight: "var(--font-weight-semibold)", color: "var(--foreground)" }}>{weeklyForecast}г</span>
             <span style={{ fontSize: "var(--text-xs)", color: "var(--muted-foreground)" }}>/</span>
-            <span style={{ fontSize: "var(--text-xs)", color: "var(--muted-foreground)" }}>Графік</span>
             <span style={{ fontSize: "var(--text-xs)", fontWeight: "var(--font-weight-semibold)", color: "var(--foreground)" }}>{weeklyCompare}г</span>
           </div>
           {focusedSubUnit && (
@@ -1131,8 +1221,8 @@ export function WeeklyTable({
         </div>
       )}
 
-      {/* Read-only mode banner */}
-      {readOnly && (
+      {/* Read-only mode banner — only shown when a single dept is focused, not in Всі відділи */}
+      {readOnly && !!focusedDeptId && (
         <div className="flex items-center gap-2 px-4 py-1.5 border-b border-[var(--border)]" style={{ backgroundColor: "var(--warning-alpha-5)" }}>
           <CircleAlert size={14} style={{ color: "var(--chart-3)" }} />
           <span style={{ fontSize: "var(--text-sm)", fontWeight: "var(--font-weight-medium)" as any, color: "var(--chart-3)" }}>
@@ -1243,10 +1333,12 @@ export function WeeklyTable({
             if (ratio >= 1 && dayOpenShifts === 0) coverageStatus = "ok";
             else if (ratio >= 0.8) coverageStatus = "warning";
             else coverageStatus = "critical";
-            // Worst-case: if efficiency has hourly skews, don't show green
+            // Only downgrade to warning on real hourly-skew problems (< 70%).
+            // "warn"-tier efficiency (70–85%) is structurally unavoidable with
+            // fixed-length shifts vs. a weighted demand curve — keep green.
             if (coverageStatus === "ok") {
               const dayEff = computeEfficiency(dept, di);
-              if (dayEff.status !== "ok") coverageStatus = "warning";
+              if (dayEff.status === "problem") coverageStatus = "warning";
             }
             return coverageStatus;
           });
@@ -1271,24 +1363,20 @@ export function WeeklyTable({
                   }}
                 >
                   {/* Outer row: left group (name + badges) + right status badge */}
-                  <div className="flex items-start gap-1.5" style={{ minWidth: 0 }}>
-                    {/* Left: chevron + name + label + issue/exchange badges */}
-                    <div className="flex items-start gap-1.5 flex-1 min-w-0">
-                      <div style={{ paddingTop: 1, flexShrink: 0 }}>
-                        {isCollapsed ? (
-                          <ChevronRight size={14} style={{ color: "var(--foreground)" }} />
-                        ) : (
-                          <ChevronDown size={14} style={{ color: "var(--foreground)" }} />
-                        )}
-                      </div>
-                      <div className="flex flex-col min-w-0">
-                        <div className="flex items-center gap-1.5">
-                          <span
-                            className="truncate"
-                            style={{ fontSize: "var(--text-sm)", fontWeight: "var(--font-weight-semibold)", color: "var(--foreground)" }}
-                          >
-                            {dept.name}
-                          </span>
+                  <div className="flex items-center gap-1.5" style={{ minWidth: 0 }}>
+                    {/* Left: chevron + name + issue/exchange badges */}
+                    <div className="flex items-center gap-1.5 flex-1 min-w-0">
+                      {isCollapsed ? (
+                        <ChevronRight size={14} style={{ color: "var(--foreground)", flexShrink: 0 }} />
+                      ) : (
+                        <ChevronDown size={14} style={{ color: "var(--foreground)", flexShrink: 0 }} />
+                      )}
+                      <span
+                        className="truncate"
+                        style={{ fontSize: "var(--text-sm)", fontWeight: "var(--font-weight-semibold)", color: "var(--foreground)" }}
+                      >
+                        {dept.name}
+                      </span>
                       {deptIssueCount > 0 && (
                         <span
                           className="inline-flex items-center gap-0.5 px-1.5 py-px rounded-full shrink-0"
@@ -1311,17 +1399,14 @@ export function WeeklyTable({
                           {exchangeCount}
                         </span>
                       )}
-                        </div>{/* /name row */}
-                        <span style={{ fontSize: "var(--text-2xs)", color: "var(--muted-foreground)", lineHeight: "14px" }}>Різн.</span>
-                      </div>{/* /flex-col */}
                     </div>
                     {/* Right: per-dept status badge — only in "Всі відділи" mode */}
                     {!focusedDeptId && dept.scheduleStatus && (() => {
                       const dsCfg: Record<string, { label: string; color: string; bg: string }> = {
-                        draft:    { label: "В роботі",        color: "var(--muted-foreground)", bg: "var(--muted)" },
-                        pending:  { label: "На затвердженні", color: "var(--muted-foreground)", bg: "var(--muted)" },
-                        approved: { label: "Затверджено",     color: "var(--muted-foreground)", bg: "var(--muted)" },
-                        revised:  { label: "Кориговано",      color: "var(--muted-foreground)", bg: "var(--muted)" },
+                        draft:    { label: "В роботі",        color: "var(--muted-foreground)", bg: "rgba(255,255,255,0.38)" },
+                        pending:  { label: "На затвердженні", color: "var(--muted-foreground)", bg: "rgba(255,255,255,0.38)" },
+                        approved: { label: "Затверджено",     color: "var(--muted-foreground)", bg: "rgba(255,255,255,0.38)" },
+                        revised:  { label: "Кориговано",      color: "var(--muted-foreground)", bg: "rgba(255,255,255,0.38)" },
                       };
                       const s = dsCfg[dept.scheduleStatus];
                       if (!s) return null;
@@ -1351,12 +1436,21 @@ export function WeeklyTable({
                     : delta > 0 ? `+${delta}г`
                     : `${delta}г`;
 
-                  const hasProblem = delta != null && delta !== 0;
-                  // Optional: 0г with hourly skew gets subtle warning
-                  const hasSkewOnly = delta === 0 && status !== "ok";
+                  // Detect if this day has been planned at all (any shifts assigned)
+                  const hasAnyShifts = dept.employees.some(
+                    (emp) => ((emp.shifts as Record<string, unknown[]>)[String(di)] ?? []).length > 0
+                  );
+                  const scheduledVal = dayData?.scheduled ?? 0;
+                  // "Pending" = day not yet started: no shifts assigned and scheduled hours = 0
+                  const isPending = !hasAnyShifts && scheduledVal === 0;
 
-                  const pillColor = hasProblem ? "var(--destructive)" : "var(--muted-foreground)";
-                  const pillBg   = hasProblem ? "var(--destructive-alpha-10)" : "var(--muted)";
+                  const hasProblem = delta != null && delta !== 0 && !isPending;
+                  // Show warning icon for skew only when day is actually planned
+                  const hasSkew = status !== "ok" && !isPending;
+
+                  // Pending days stay neutral even with large delta (not started yet)
+                  const pillColor = hasProblem ? "var(--chart-3)" : "var(--muted-foreground)";
+                  const pillBg    = hasProblem ? "var(--warning-alpha-10)" : "rgba(255,255,255,0.38)";
 
                   return (
                     <td
@@ -1377,18 +1471,22 @@ export function WeeklyTable({
                     >
                       <div className="flex items-center justify-center">
                         <span
-                          className="px-1 rounded-[var(--radius-sm)]"
+                          className="inline-flex items-center gap-0.5 px-1 rounded-full"
                           style={{
+                            paddingTop: 2,
+                            paddingBottom: 2,
                             fontSize: "var(--text-2xs)",
-                            fontWeight: hasProblem ? "var(--font-weight-semibold)" as any : "var(--font-weight-medium)" as any,
+                            fontWeight: "var(--font-weight-medium)" as any,
                             color: pillColor,
                             backgroundColor: pillBg,
-                            lineHeight: "16px",
                             whiteSpace: "nowrap",
-                            opacity: 1,
+                            lineHeight: 1.3,
                           }}
                         >
                           {deltaLabel}
+                          {hasSkew && (
+                            <AlertTriangle size={10} style={{ flexShrink: 0, opacity: 0.82, display: "block" }} />
+                          )}
                         </span>
                       </div>
                     </td>
@@ -1529,11 +1627,11 @@ export function WeeklyTable({
                                   {overwork && <AlertTriangle size={9} style={{ color: "var(--destructive)", flexShrink: 0 }} />}
                                   {!isFact && emp.marketplaceHours != null && emp.marketplaceHours > 0 && (
                                     <span className="inline-flex items-center gap-0.5" style={{ color: "var(--chart-5)" }}>
-                                      <span style={{ fontSize: "var(--text-2xs)", opacity: 0.5 }}>+</span>
-                                      <ArrowRightLeft size={9} style={{ flexShrink: 0 }} />
+                                      <span style={{ fontSize: "var(--text-2xs)" }}>+</span>
                                       <span style={{ fontSize: "var(--text-2xs)", fontWeight: "var(--font-weight-medium)" as any }}>
                                         {emp.marketplaceHours % 1 === 0 ? emp.marketplaceHours : emp.marketplaceHours.toFixed(1)}г
                                       </span>
+                                      <ArrowRightLeft size={9} style={{ flexShrink: 0 }} />
                                     </span>
                                   )}
                                 </div>
@@ -1573,7 +1671,14 @@ export function WeeklyTable({
                                 focusedSubUnit={focusedSubUnit}
                                 onShiftClick={onShiftClick} onShiftContextMenu={handleShiftContext}
                                 onEmptyCellClick={handleEmptyCellClick} onDrop={handleDrop}
-                                onCellContextMenu={handleCellContextMenu} readOnly={readOnly}
+                                onCellContextMenu={handleCellContextMenu}
+                                readOnly={
+                                  readOnly
+                                  // Temp employees (origin from another dept/store/marketplace) are view-only
+                                  || !!emp.origin
+                                  // Past days in the current week are view-only
+                                  || (todayIndex >= 0 && di < todayIndex)
+                                }
                               />
                             );
                           });
@@ -1881,26 +1986,25 @@ function EmployeeHoursTooltip({ emp, weekPlannedHours, remaining, exceeded, over
     setIsOpen(true);
   };
 
-  const actualHours = Math.round(emp.workedHours * 0.79);
+  // ── Compute hours from shifts ──
+  const TODAY_DAY = 4; // Friday is "today" in this week view
+  const parseH = (t: string) => { const [h, m] = t.split(":").map(Number); return h + m / 60; };
+  const durHH = (s: string, e: string) => { const sv = parseH(s), ev = parseH(e); return ev > sv ? ev - sv : ev + 24 - sv; };
+  const isAbsStatus = (status?: string) => !!status && ["leave", "sick", "reserved", "temp-assignment"].includes(status);
 
-  // ── Compute absences + marketplace ──
-  const ABSENCE_LABELS: Record<string, string> = {
-    leave: "Відпустка",
-    sick: "Лікарняний",
-    reserved: "Резерв",
-    "temp-assignment": "Тимч. призначення",
-  };
-  const absenceSummary: Record<string, number> = {};
-  for (const dayShifts of Object.values(emp.shifts)) {
-    for (const sh of dayShifts) {
-      if (sh.status && (sh.status === "leave" || sh.status === "sick" || sh.status === "reserved" || sh.status === "temp-assignment")) {
-        const label = ABSENCE_LABELS[sh.status] || sh.status;
-        absenceSummary[label] = (absenceSummary[label] || 0) + 1;
-      }
+  let workedPast = 0, planFuture = 0, absHrs = 0;
+  for (const [dayKey, dayShifts] of Object.entries(emp.shifts)) {
+    const di = Number(dayKey);
+    for (const sh of (dayShifts as any[])) {
+      if (!sh.start || !sh.end) continue;
+      const hrs = durHH(sh.start, sh.end);
+      if (isAbsStatus(sh.status)) { absHrs += hrs; }
+      else if (di < TODAY_DAY) { workedPast += hrs; }
+      else { planFuture += hrs; }
     }
   }
-  const absenceEntries = Object.entries(absenceSummary);
-  const totalAbsenceDays = absenceEntries.reduce((s, [, v]) => s + v, 0);
+
+  const fmtH = (h: number) => h % 1 === 0 ? `${h}г` : `${h.toFixed(1)}г`;
   const mktHours = emp.marketplaceHours || 0;
 
   return (
@@ -1908,7 +2012,6 @@ function EmployeeHoursTooltip({ emp, weekPlannedHours, remaining, exceeded, over
       ref={triggerRef}
       onMouseEnter={handleEnter}
       onMouseLeave={() => setIsOpen(false)}
-      onClick={(e) => e.stopPropagation()}
     >
       {children}
       {isOpen && pos && createPortal(
@@ -1944,105 +2047,86 @@ function EmployeeHoursTooltip({ emp, weekPlannedHours, remaining, exceeded, over
             </div>
             {/* Content */}
             <div className="px-3 py-2 flex flex-col gap-1">
-              {overwork ? (
-                <div className="flex flex-col gap-1">
-                  <div className="flex items-center justify-between">
-                    <span style={{ fontSize: "var(--text-xs)", fontWeight: "var(--font-weight-normal)" as any, color: "var(--muted-foreground)" }}>Заплановано</span>
-                    <span style={{ fontSize: "var(--text-xs)", fontWeight: "var(--font-weight-semibold)" as any, color: "var(--destructive)" }}>{emp.workedHours}г</span>
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <span style={{ fontSize: "var(--text-xs)", fontWeight: "var(--font-weight-normal)" as any, color: "var(--muted-foreground)" }}>Норма</span>
-                    <span style={{ fontSize: "var(--text-xs)", fontWeight: "var(--font-weight-medium)" as any, color: "var(--foreground)" }}>{emp.monthlyNorm}г</span>
-                  </div>
-                  {emp.marketplaceHours != null && emp.marketplaceHours > 0 && (
-                    <div className="flex items-center justify-between">
-                      <span style={{ fontSize: "var(--text-xs)", fontWeight: "var(--font-weight-normal)" as any, color: "var(--muted-foreground)" }}>Біржа змін</span>
-                      <span style={{ fontSize: "var(--text-xs)", fontWeight: "var(--font-weight-medium)" as any, color: "var(--chart-5)" }}>{emp.marketplaceHours}г</span>
-                    </div>
-                  )}
-                  <div className="h-px" style={{ backgroundColor: "var(--border)" }} />
-                  <div className="flex items-center justify-between">
-                    <span style={{ fontSize: "var(--text-xs)", fontWeight: "var(--font-weight-semibold)" as any, color: "var(--destructive)" }}>Перевищено на</span>
-                    <span style={{ fontSize: "var(--text-xs)", fontWeight: "var(--font-weight-semibold)" as any, color: "var(--destructive)" }}>+{exceeded}г</span>
-                  </div>
-                  {!emp.isMinor && (
-                    <div className="flex items-center justify-between gap-2">
-                      <span style={{ fontSize: "var(--text-xs)", fontWeight: "var(--font-weight-semibold)" as any, color: "var(--foreground)" }}>Загальне навантаження</span>
-                      <span className="shrink-0 whitespace-nowrap" style={{ fontSize: "var(--text-xs)", fontWeight: "var(--font-weight-semibold)" as any, color: "var(--foreground)" }}>{(emp.workedHours + mktHours).toFixed(1)} / 250г</span>
-                    </div>
-                  )}
-                </div>
-              ) : isCrossMonth ? (
+              {isCrossMonth ? (
                 <div className="flex flex-col gap-1.5">
                   <div className="flex flex-col gap-0.5">
                     <span style={{ fontSize: "var(--text-xs)", fontWeight: "var(--font-weight-semibold)" as any, color: "var(--primary)" }}>{MONTH_NAMES[weekStart.getMonth()]}</span>
                     <div className="flex items-center justify-between">
-                      <span style={{ fontSize: "var(--text-2xs)", fontWeight: "var(--font-weight-normal)" as any, color: "var(--muted-foreground)" }}>Заплановано</span>
-                      <span style={{ fontSize: "var(--text-2xs)", fontWeight: "var(--font-weight-medium)" as any, color: "var(--foreground)" }}>{Math.round(weekPlannedHours * 0.6)} / {emp.monthlyNorm}г</span>
+                      <span style={{ fontSize: "var(--text-2xs)", fontWeight: "var(--font-weight-normal)" as any, color: "var(--muted-foreground)" }}>Норма</span>
+                      <span style={{ fontSize: "var(--text-2xs)", fontWeight: "var(--font-weight-medium)" as any, color: "var(--foreground)" }}>{emp.monthlyNorm}г</span>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span style={{ fontSize: "var(--text-2xs)", fontWeight: "var(--font-weight-normal)" as any, color: "var(--muted-foreground)" }}>План</span>
+                      <span style={{ fontSize: "var(--text-2xs)", fontWeight: "var(--font-weight-medium)" as any, color: "var(--foreground)" }}>{fmtH(Math.round(weekPlannedHours * 0.6))}</span>
                     </div>
                   </div>
                   <div className="h-px" style={{ backgroundColor: "var(--border)" }} />
                   <div className="flex flex-col gap-0.5">
                     <span style={{ fontSize: "var(--text-xs)", fontWeight: "var(--font-weight-semibold)" as any, color: "var(--primary)" }}>{MONTH_NAMES[weekEnd.getMonth()]}</span>
                     <div className="flex items-center justify-between">
-                      <span style={{ fontSize: "var(--text-2xs)", fontWeight: "var(--font-weight-normal)" as any, color: "var(--muted-foreground)" }}>Заплановано</span>
-                      <span style={{ fontSize: "var(--text-2xs)", fontWeight: "var(--font-weight-medium)" as any, color: "var(--foreground)" }}>{Math.round(weekPlannedHours * 0.4)} / {emp.monthlyNorm}г</span>
+                      <span style={{ fontSize: "var(--text-2xs)", fontWeight: "var(--font-weight-normal)" as any, color: "var(--muted-foreground)" }}>Норма</span>
+                      <span style={{ fontSize: "var(--text-2xs)", fontWeight: "var(--font-weight-medium)" as any, color: "var(--foreground)" }}>{emp.monthlyNorm}г</span>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span style={{ fontSize: "var(--text-2xs)", fontWeight: "var(--font-weight-normal)" as any, color: "var(--muted-foreground)" }}>План</span>
+                      <span style={{ fontSize: "var(--text-2xs)", fontWeight: "var(--font-weight-medium)" as any, color: "var(--foreground)" }}>{fmtH(Math.round(weekPlannedHours * 0.4))}</span>
                     </div>
                   </div>
                 </div>
               ) : (
-                <div className="flex flex-col gap-1">
-                  <div className="flex items-center justify-between">
-                    <span style={{ fontSize: "var(--text-xs)", fontWeight: "var(--font-weight-normal)" as any, color: "var(--muted-foreground)" }}>Норма</span>
-                    <span style={{ fontSize: "var(--text-xs)", fontWeight: "var(--font-weight-medium)" as any, color: "var(--foreground)" }}>{emp.monthlyNorm}г</span>
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <span style={{ fontSize: "var(--text-xs)", fontWeight: "var(--font-weight-normal)" as any, color: "var(--muted-foreground)" }}>Заплановано</span>
-                    <span style={{ fontSize: "var(--text-xs)", fontWeight: "var(--font-weight-medium)" as any, color: "var(--foreground)" }}>{emp.workedHours}г</span>
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <span style={{ fontSize: "var(--text-xs)", fontWeight: "var(--font-weight-normal)" as any, color: "var(--muted-foreground)" }}>Фактично</span>
-                    <span style={{ fontSize: "var(--text-xs)", fontWeight: "var(--font-weight-medium)" as any, color: "var(--foreground)" }}>{actualHours}г</span>
-                  </div>
-                  {emp.marketplaceHours != null && emp.marketplaceHours > 0 && (
+                <div className="flex flex-col gap-2">
+                  {/* ── Основний графік ── */}
+                  <span style={{ fontSize: "var(--text-2xs)", fontWeight: "var(--font-weight-semibold)" as any, color: "var(--muted-foreground)", textTransform: "uppercase" as any, letterSpacing: "0.04em" }}>Основний графік</span>
+                  <div className="flex flex-col gap-1">
                     <div className="flex items-center justify-between">
-                      <span style={{ fontSize: "var(--text-xs)", fontWeight: "var(--font-weight-normal)" as any, color: "var(--muted-foreground)" }}>Біржа змін</span>
-                      <span style={{ fontSize: "var(--text-xs)", fontWeight: "var(--font-weight-medium)" as any, color: "var(--chart-5)" }}>{emp.marketplaceHours}г</span>
+                      <span style={{ fontSize: "var(--text-xs)", fontWeight: "var(--font-weight-normal)" as any, color: "var(--muted-foreground)" }}>Норма</span>
+                      <span style={{ fontSize: "var(--text-xs)", fontWeight: "var(--font-weight-medium)" as any, color: "var(--foreground)" }}>{emp.monthlyNorm}г</span>
                     </div>
-                  )}
-                  <div className="h-px" style={{ backgroundColor: "var(--border)" }} />
-                  <div className="flex items-center justify-between">
-                    <span style={{ fontSize: "var(--text-xs)", fontWeight: "var(--font-weight-semibold)" as any, color: "var(--chart-2)" }}>Залишок</span>
-                    <span style={{ fontSize: "var(--text-xs)", fontWeight: "var(--font-weight-semibold)" as any, color: "var(--chart-2)" }}>{remaining}г</span>
+                    <div className="flex items-center justify-between">
+                      <span style={{ fontSize: "var(--text-xs)", fontWeight: "var(--font-weight-normal)" as any, color: "var(--muted-foreground)" }}>Відпрацьовано</span>
+                      <span style={{ fontSize: "var(--text-xs)", fontWeight: "var(--font-weight-medium)" as any, color: "var(--foreground)" }}>{fmtH(workedPast)}</span>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span style={{ fontSize: "var(--text-xs)", fontWeight: "var(--font-weight-normal)" as any, color: "var(--muted-foreground)" }}>Заплановано</span>
+                      <span style={{ fontSize: "var(--text-xs)", fontWeight: "var(--font-weight-medium)" as any, color: "var(--foreground)" }}>{emp.workedHours}г</span>
+                    </div>
+                    {absHrs > 0 && (
+                      <div className="flex items-center justify-between">
+                        <span style={{ fontSize: "var(--text-xs)", fontWeight: "var(--font-weight-normal)" as any, color: "var(--muted-foreground)" }}>Відсутності</span>
+                        <span style={{ fontSize: "var(--text-xs)", fontWeight: "var(--font-weight-medium)" as any, color: "var(--chart-3)" }}>{fmtH(absHrs)}</span>
+                      </div>
+                    )}
+                    <div className="h-px my-0.5" style={{ backgroundColor: "var(--border)" }} />
+                    <div className="flex items-center justify-between">
+                      <span style={{ fontSize: "var(--text-xs)", fontWeight: "var(--font-weight-semibold)" as any, color: overwork ? "var(--destructive)" : "var(--chart-2)" }}>
+                        {overwork ? "Перевищено на" : "Залишок до норми"}
+                      </span>
+                      <span style={{ fontSize: "var(--text-xs)", fontWeight: "var(--font-weight-semibold)" as any, color: overwork ? "var(--destructive)" : "var(--chart-2)" }}>
+                        {overwork ? `+${exceeded}г` : `${remaining}г`}
+                      </span>
+                    </div>
                   </div>
+                  {/* ── Загальне навантаження ── */}
                   {!emp.isMinor && (
-                    <div className="flex items-center justify-between gap-2">
-                      <span style={{ fontSize: "var(--text-xs)", fontWeight: "var(--font-weight-semibold)" as any, color: "var(--foreground)" }}>Загальне навантаження</span>
-                      <span className="shrink-0 whitespace-nowrap" style={{ fontSize: "var(--text-xs)", fontWeight: "var(--font-weight-semibold)" as any, color: "var(--foreground)" }}>{(emp.workedHours + mktHours).toFixed(1)} / 250г</span>
+                    <div className="flex flex-col gap-0.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span style={{ fontSize: "var(--text-xs)", fontWeight: "var(--font-weight-semibold)" as any, color: "var(--foreground)" }}>Загальне навантаження</span>
+                        <span className="shrink-0 whitespace-nowrap" style={{ fontSize: "var(--text-xs)", fontWeight: "var(--font-weight-semibold)" as any, color: "var(--foreground)" }}>{(emp.workedHours + mktHours).toFixed(1)} / 250г</span>
+                      </div>
+                      {mktHours > 0 && (
+                        <div className="flex items-center justify-between gap-2">
+                          <span style={{ fontSize: "var(--text-2xs)", fontWeight: "var(--font-weight-normal)" as any, color: "var(--muted-foreground)" }}>з них біржа змін</span>
+                          <span className="shrink-0 inline-flex items-center gap-0.5" style={{ color: "var(--chart-5)" }}>
+                            <span style={{ fontSize: "var(--text-2xs)", fontWeight: "var(--font-weight-normal)" as any }}>+{fmtH(mktHours)}</span>
+                            <ArrowRightLeft size={9} style={{ flexShrink: 0 }} />
+                          </span>
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>
               )}
             </div>
-            {/* ── Absences ── */}
-            {totalAbsenceDays > 0 && (
-              <div
-                className="px-3 py-1.5 flex flex-col gap-0.5"
-                style={{ borderTopWidth: 1, borderTopStyle: "solid", borderTopColor: "var(--border)" }}
-              >
-                {absenceEntries.map(([label, count]) => (
-                  <div key={label} className="flex items-center justify-between">
-                    <div className="flex items-center gap-1.5">
-                      <div className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: label === "Лікарняний" ? "var(--chart-3)" : label === "Відпустка" ? "var(--chart-5)" : "var(--muted-foreground)" }} />
-                      <span style={{ fontSize: "var(--text-xs)", fontWeight: "var(--font-weight-normal)" as any, color: "var(--muted-foreground)" }}>{label}</span>
-                    </div>
-                    <span style={{ fontSize: "var(--text-xs)", fontWeight: "var(--font-weight-medium)" as any, color: "var(--foreground)" }}>
-                      {count} {count === 1 ? "день" : count < 5 ? "дні" : "днів"}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            )}
           </div>
         </div>,
         document.body

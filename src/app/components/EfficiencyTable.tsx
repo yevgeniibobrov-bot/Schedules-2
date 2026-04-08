@@ -538,7 +538,7 @@ export function EfficiencyTable({
   // ── Labels ──
   const sectionSubtitle = isDay
     ? `${DAY_LABELS[selectedDayIndex]} ${String(dayRange.start).padStart(2, "0")}:00–${String(dayRange.end).padStart(2, "0")}:00`
-    : "Години по відділах";
+    : "3 бер – 9 бер";
 
   return (
     <>
@@ -557,18 +557,21 @@ export function EfficiencyTable({
         borderTop: "2px solid color-mix(in srgb, var(--border) 80%, var(--foreground))",
       }}
     >
-      {/* ── Collapse toggle ── */}
-      <button
-        onClick={() => setExpanded((p) => !p)}
-        className="flex items-center gap-2.5 w-full px-4 cursor-pointer transition-colors"
+      {/* ── Header — chevron + title + tabs as one cluster ── */}
+      <div
+        role="button"
+        tabIndex={0}
+        className="flex items-center gap-2.5 w-full px-4 cursor-pointer"
         style={{
-          minHeight: 44,
-          paddingTop: 10,
-          paddingBottom: 10,
+          minHeight: 40,
+          paddingTop: 8,
+          paddingBottom: 8,
           backgroundColor: expanded ? "var(--background)" : "var(--muted)",
           minWidth: 0,
           overflow: "hidden",
         }}
+        onClick={() => setExpanded((p) => !p)}
+        onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setExpanded((p) => !p); } }}
         onMouseEnter={(e) =>
           (e.currentTarget.style.backgroundColor = expanded ? "var(--muted)" : "var(--primary-alpha-5)")
         }
@@ -576,7 +579,7 @@ export function EfficiencyTable({
           (e.currentTarget.style.backgroundColor = expanded ? "var(--background)" : "var(--muted)")
         }
       >
-        {/* Icon button — consistent container in both states */}
+        {/* Chevron */}
         <div
           className="flex items-center justify-center flex-shrink-0"
           style={{
@@ -593,99 +596,111 @@ export function EfficiencyTable({
             <ChevronRight size={14} style={{ color: "var(--primary)", flexShrink: 0 }} />
           )}
         </div>
-        <div className="flex flex-col items-start gap-0.5" style={{ flex: "1 1 0", minWidth: 0 }}>
-          <span
-            style={{
-              fontSize: "var(--text-sm)",
-              fontWeight: "var(--font-weight-semibold)" as any,
-              color: "var(--foreground)",
-              lineHeight: "16px",
-            }}
-          >
-            Покриття (План / Графік)
-          </span>
-        </div>
-        {/* Badge affordance — secondary, present in both states */}
+
+        {/* Title */}
         <span
           className="flex-shrink-0"
           style={{
-            fontSize: "var(--text-xs)",
-            fontWeight: "var(--font-weight-medium)" as any,
-            color: expanded ? "var(--muted-foreground)" : "var(--primary)",
+            fontSize: "var(--text-sm)",
+            fontWeight: "var(--font-weight-semibold)" as any,
+            color: "var(--foreground)",
             whiteSpace: "nowrap",
-            padding: "2px 8px",
-            borderRadius: "var(--radius)",
-            backgroundColor: expanded ? "var(--muted)" : "var(--primary-alpha-8)",
           }}
         >
-          {expanded ? "Згорнути" : "Розгорнути"}
+          План / Графік
         </span>
-      </button>
+
+        {/* Tabs — inline with title, part of same cluster */}
+        <div
+          className="flex items-center flex-shrink-0"
+          style={{ marginLeft: 6 }}
+          onClick={(e) => e.stopPropagation()}
+        >
+          {(["week", "day"] as const).map((tab, i) => {
+            const active = activeTab === tab;
+            const showActive = expanded && active;
+            return (
+              <React.Fragment key={tab}>
+                {i > 0 && (
+                  <div style={{
+                    width: 1,
+                    height: 12,
+                    backgroundColor: "var(--border)",
+                    flexShrink: 0,
+                  }} />
+                )}
+                <button
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => {
+                    setActiveTab(tab);
+                    if (!expanded) setExpanded(true);
+                  }}
+                  onMouseEnter={(e) => {
+                    if (!showActive) {
+                      e.currentTarget.style.color = "var(--foreground)";
+                      e.currentTarget.style.backgroundColor = "var(--primary-alpha-5)";
+                    }
+                  }}
+                  onMouseLeave={(e) => {
+                    if (!showActive) {
+                      e.currentTarget.style.color = "var(--muted-foreground)";
+                      e.currentTarget.style.backgroundColor = "transparent";
+                    }
+                  }}
+                  style={{
+                    fontSize: "var(--text-2xs)",
+                    lineHeight: 1,
+                    height: 24,
+                    display: "inline-flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    fontWeight: showActive
+                      ? ("var(--font-weight-semibold)" as any)
+                      : ("var(--font-weight-medium)" as any),
+                    color: showActive
+                      ? "var(--primary)"
+                      : "var(--muted-foreground)",
+                    backgroundColor: "transparent",
+                    border: "none",
+                    borderBottom: showActive
+                      ? "2px solid var(--primary)"
+                      : "2px solid transparent",
+                    borderRadius: "var(--radius-sm) var(--radius-sm) 0 0",
+                    padding: "0 10px",
+                    cursor: "pointer",
+                    transition: "color 100ms, background-color 100ms, border-color 100ms",
+                  }}
+                >
+                  {tab === "week" ? "Тиждень" : "День"}
+                </button>
+              </React.Fragment>
+            );
+          })}
+        </div>
+      </div>
 
       {/* ── Content ── */}
       {expanded && (
         <div style={{ minWidth: 0, overflow: "hidden" }}>
-          {/* Toolbar */}
+          {/* Period context sublabel */}
           <div
             className="flex items-center justify-between px-4"
             style={{
               borderBottom: "1px solid var(--border)",
-              paddingTop: 3,
-              paddingBottom: 5,
+              paddingTop: 4,
+              paddingBottom: 4,
             }}
           >
-            <div className="flex items-center gap-3">
-              {/* Tab switch */}
-              <div
-                className="flex items-center"
-                style={{
-                  borderRadius: "var(--radius-sm)",
-                  backgroundColor: "var(--muted)",
-                  padding: 1,
-                }}
-              >
-                {(["week", "day"] as const).map((tab) => {
-                  const active = activeTab === tab;
-                  return (
-                    <button
-                      key={tab}
-                      onClick={() => setActiveTab(tab)}
-                      style={{
-                        fontSize: "var(--text-2xs)",
-                        fontWeight: active
-                          ? ("var(--font-weight-semibold)" as any)
-                          : ("var(--font-weight-normal)" as any),
-                        color: active ? "var(--foreground)" : "var(--muted-foreground)",
-                        backgroundColor: active ? "var(--background)" : "transparent",
-                        border: "none",
-                        borderRadius: "var(--radius-sm)",
-                        padding: "2px 10px",
-                        cursor: "pointer",
-                        transition: "all 100ms",
-                        boxShadow: active ? "var(--elevation-sm)" : "none",
-                      }}
-                    >
-                      {tab === "week" ? "Тиждень" : "День"}
-                    </button>
-                  );
-                })}
-              </div>
-
-              {/* Context label — only show in day view */}
-              {isDay && (
-                <span
-                  style={{
-                    fontSize: "var(--text-2xs)",
-                    color: "var(--muted-foreground)",
-                    opacity: 0.7,
-                  }}
-                >
-                  {sectionSubtitle}
-                </span>
-              )}
-            </div>
-
-            {/* Day mode label */}
+            <span
+              style={{
+                fontSize: "var(--text-2xs)",
+                color: "var(--muted-foreground)",
+                opacity: 0.7,
+              }}
+            >
+              {sectionSubtitle}
+            </span>
             {isDay && (
               <span
                 style={{

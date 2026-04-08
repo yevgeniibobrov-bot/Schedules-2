@@ -6,7 +6,6 @@ import {
   Send,
   AlertCircle,
   AlertTriangle,
-  Layers,
   X,
   Check,
   Edit3,
@@ -17,12 +16,12 @@ import {
   Minimize2,
   Filter,
   BarChart3,
-  ArrowLeftRight,
-  Target,
+  TrendingUp,
+  ClipboardList,
   RefreshCw,
 } from "lucide-react";
 
-import type { Department } from "./WeeklyTable";
+import type { Department, DeptScheduleStatus } from "./WeeklyTable";
 import { ValidationModal } from "./ValidationModal";
 
 // ── Schedule lifecycle types ────────────────────────────────────────────
@@ -45,8 +44,6 @@ interface HeaderProps {
   viewMode: "week" | "day";
   planFact: "plan" | "fact";
   errorCount: number;
-  /** All available sub-unit names across departments */
-  subUnitNames?: string[];
   /** Currently focused sub-unit name (null = department-level) */
   focusedSubUnit?: string | null;
   /** Whether the issues-only filter is active */
@@ -60,7 +57,6 @@ interface HeaderProps {
   onPrevWeek: () => void;
   onNextWeek: () => void;
   onToday: () => void;
-  onFocusedSubUnitChange?: (subUnit: string | null) => void;
   onIssuesFilterToggle?: () => void;
   /** Whether the current view is the "today" week */
   isCurrentWeek?: boolean;
@@ -85,6 +81,8 @@ interface HeaderProps {
   isFact?: boolean;
   /** Optional refresh callback — triggers re-fetch of metrics */
   onRefresh?: () => void;
+  /** Change a specific dept's schedule status (used in Всі відділи action-flow) */
+  onDeptStatusChange?: (deptId: string, status: DeptScheduleStatus) => void;
 }
 
 export function Header({
@@ -93,7 +91,6 @@ export function Header({
   viewMode,
   planFact,
   errorCount,
-  subUnitNames = [],
   focusedSubUnit = null,
   issuesFilterActive = false,
   departments = [],
@@ -106,7 +103,6 @@ export function Header({
   onPrevWeek,
   onNextWeek,
   onToday,
-  onFocusedSubUnitChange,
   onIssuesFilterToggle,
   onFocusedDeptChange,
   scheduleStatus,
@@ -117,35 +113,48 @@ export function Header({
   onFocusModeToggle,
   isFact = false,
   onRefresh,
+  onDeptStatusChange,
 }: HeaderProps) {
   const [deptDropdownOpen, setDeptDropdownOpen] = useState(false);
   const deptDropdownRef = useRef<HTMLDivElement>(null);
-  const [subUnitDropdownOpen, setSubUnitDropdownOpen] = useState(false);
-  const subUnitDropdownRef = useRef<HTMLDivElement>(null);
-  const [viewDropdownOpen, setViewDropdownOpen] = useState(false);
-  const viewDropdownRef = useRef<HTMLDivElement>(null);
   const [showPublishModal, setShowPublishModal] = useState(false);
   const [showValidationModal, setShowValidationModal] = useState(false);
   const [showSnackbar, setShowSnackbar] = useState(false);
   const [snackbarText, setSnackbarText] = useState("Розклад успішно опубліковано.");
+
+  // ── Dept action-flow (Всі відділи mode) ─────────────────────────────
+  const [showDeptSendPopover, setShowDeptSendPopover] = useState(false);
+  const [showDeptActionModal, setShowDeptActionModal] = useState(false);
+  const [pendingSendDeptId, setPendingSendDeptId] = useState<string | null>(null);
+  const sendButtonRef = useRef<HTMLButtonElement>(null);
+  const sendPopoverRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     function handleOutside(e: MouseEvent) {
       if (deptDropdownRef.current && !deptDropdownRef.current.contains(e.target as Node)) {
         setDeptDropdownOpen(false);
       }
-      if (subUnitDropdownRef.current && !subUnitDropdownRef.current.contains(e.target as Node)) {
-        setSubUnitDropdownOpen(false);
-      }
-      if (viewDropdownRef.current && !viewDropdownRef.current.contains(e.target as Node)) {
-        setViewDropdownOpen(false);
-      }
     }
-    if (deptDropdownOpen || subUnitDropdownOpen || viewDropdownOpen) {
+    if (deptDropdownOpen) {
       document.addEventListener("mousedown", handleOutside);
       return () => document.removeEventListener("mousedown", handleOutside);
     }
-  }, [deptDropdownOpen, subUnitDropdownOpen, viewDropdownOpen]);
+  }, [deptDropdownOpen]);
+
+  useEffect(() => {
+    function handleOutside(e: MouseEvent) {
+      if (
+        sendPopoverRef.current && !sendPopoverRef.current.contains(e.target as Node) &&
+        sendButtonRef.current && !sendButtonRef.current.contains(e.target as Node)
+      ) {
+        setShowDeptSendPopover(false);
+      }
+    }
+    if (showDeptSendPopover) {
+      document.addEventListener("mousedown", handleOutside);
+      return () => document.removeEventListener("mousedown", handleOutside);
+    }
+  }, [showDeptSendPopover]);
 
   // Auto-dismiss snackbar after 3.5 seconds
   useEffect(() => {
@@ -170,6 +179,11 @@ export function Header({
   const hasWarnings = warningProblems.length > 0;
   const hasIssues = hasErrors || hasWarnings;
 
+  // Problems scoped to a specific dept during "Всі відділи" send-flow
+  const modalProblems = pendingSendDeptId
+    ? problems.filter(p => !p.deptId || p.deptId === pendingSendDeptId)
+    : problems;
+
   const handlePublishClick = () => {
     if (status === "draft") {
       if (hasIssues) {
@@ -184,8 +198,15 @@ export function Header({
 
   const handleValidationPublish = () => {
     setShowValidationModal(false);
-    onScheduleStatusChange?.("published");
-    setSnackbarText("Графік опубліковано (з попередженнями).");
+    if (pendingSendDeptId) {
+      onDeptStatusChange?.(pendingSendDeptId, "pending");
+      const deptName = departments.find(d => d.id === pendingSendDeptId)?.name ?? "";
+      setSnackbarText(`Графік відправлено на затвердження${deptName ? ` (${deptName})` : ""} (з попередженнями).`);
+      setPendingSendDeptId(null);
+    } else {
+      onScheduleStatusChange?.("published");
+      setSnackbarText("Графік опубліковано (з попередженнями).");
+    }
     setShowSnackbar(true);
   };
 
@@ -193,6 +214,40 @@ export function Header({
     onScheduleStatusChange?.("draft");
     setSnackbarText("Графік повернуто до чернетки.");
     setShowSnackbar(true);
+  };
+
+  // ── Dept-level actions (Всі відділи mode) ────────────────────────────
+  // "send" → validate then set pending; "approve" → set approved; "return" → set draft
+  const handleDeptSend = (deptId: string) => {
+    setShowDeptSendPopover(false);
+    const deptProblems = problems.filter(p => !p.deptId || p.deptId === deptId);
+    if (deptProblems.length > 0) {
+      setPendingSendDeptId(deptId);
+      setShowValidationModal(true);
+    } else {
+      onDeptStatusChange?.(deptId, "pending");
+      const deptName = departments.find(d => d.id === deptId)?.name ?? "";
+      setSnackbarText(`Графік відправлено на затвердження${deptName ? ` (${deptName})` : ""}.`);
+      setShowSnackbar(true);
+    }
+  };
+
+  // Called when a department row is clicked in the chooser popover
+  const handleDeptRowClick = (deptId: string) => {
+    setShowDeptSendPopover(false);
+    const ds = departments.find(d => d.id === deptId)?.scheduleStatus;
+    if (!ds || ds === "draft" || ds === "revised") {
+      // draft/revised → run the existing validation/send flow
+      handleDeptSend(deptId);
+    } else {
+      // pending/approved → open the dept action modal
+      setPendingSendDeptId(deptId);
+      setShowDeptActionModal(true);
+    }
+  };
+
+  const handleDeptActionsClick = () => {
+    setShowDeptSendPopover(prev => !prev);
   };
 
   // Group problems by employee
@@ -344,113 +399,6 @@ export function Header({
         )}
       </div>
 
-      {/* 2. Sub-units focus dropdown — immediately after department */}
-      {onFocusedSubUnitChange && subUnitNames.length > 0 && (
-        <div className="relative" ref={subUnitDropdownRef}>
-          <button
-            onClick={() => setSubUnitDropdownOpen(!subUnitDropdownOpen)}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-[var(--radius)] border transition-colors"
-            style={{
-              borderColor: focusedSubUnit ? "var(--primary)" : "var(--border)",
-              backgroundColor: focusedSubUnit ? "var(--primary-alpha-8)" : "var(--input-background)",
-            }}
-          >
-            <Layers size={14} style={{ color: focusedSubUnit ? "var(--primary)" : "var(--muted-foreground)" }} />
-            <span style={{
-              fontSize: "var(--text-sm)",
-              fontWeight: "var(--font-weight-medium)",
-              color: focusedSubUnit ? "var(--primary)" : "var(--foreground)",
-              maxWidth: 160,
-              overflow: "hidden",
-              textOverflow: "ellipsis",
-              whiteSpace: "nowrap",
-            }}>
-              {focusedSubUnit || "Дільниці"}
-            </span>
-            {focusedSubUnit ? (
-              <X
-                size={14}
-                style={{ color: "var(--primary)" }}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onFocusedSubUnitChange(null);
-                  setSubUnitDropdownOpen(false);
-                }}
-              />
-            ) : (
-              <ChevronDown size={14} style={{ color: "var(--muted-foreground)" }} />
-            )}
-          </button>
-
-          {/* Dropdown menu */}
-          {subUnitDropdownOpen && (
-            <div
-              className="absolute top-full left-0 mt-1 z-50 w-[320px] rounded-[var(--radius)] border border-[var(--border)] overflow-hidden"
-              style={{
-                backgroundColor: "var(--popover)",
-                boxShadow: "var(--elevation-md)",
-              }}
-            >
-              {/* Clear selection */}
-              {focusedSubUnit && (
-                <button
-                  className="flex items-center gap-2 w-full px-3 py-2 hover:bg-[var(--muted)] transition-colors border-b border-[var(--border)]"
-                  onClick={() => {
-                    onFocusedSubUnitChange(null);
-                    setSubUnitDropdownOpen(false);
-                  }}
-                >
-                  <X size={13} style={{ color: "var(--muted-foreground)" }} />
-                  <span style={{ fontSize: "var(--text-sm)", fontWeight: "var(--font-weight-medium)", color: "var(--muted-foreground)" }}>
-                    Скинути вибір
-                  </span>
-                </button>
-              )}
-
-              {/* Header label */}
-              <div className="px-3 py-1.5" style={{ backgroundColor: "var(--muted)" }}>
-                <span style={{ fontSize: "var(--text-xs)", fontWeight: "var(--font-weight-semibold)", color: "var(--muted-foreground)" }}>
-                  Фокус на дільниці
-                </span>
-              </div>
-
-              {/* Sub-unit options */}
-              <div className="max-h-[240px] overflow-y-auto">
-                {subUnitNames.map((name) => {
-                  const isActive = focusedSubUnit === name;
-                  return (
-                    <button
-                      key={name}
-                      className="flex items-center gap-2 w-full px-3 py-2 hover:bg-[var(--muted)] transition-colors"
-                      style={{
-                        backgroundColor: isActive ? "var(--primary-alpha-6)" : undefined,
-                      }}
-                      onClick={() => {
-                        onFocusedSubUnitChange(isActive ? null : name);
-                        setSubUnitDropdownOpen(false);
-                      }}
-                    >
-                      <Layers size={12} style={{ color: isActive ? "var(--primary)" : "var(--secondary)" }} />
-                      <span
-                        className="flex-1 text-left truncate"
-                        style={{
-                          fontSize: "var(--text-sm)",
-                          fontWeight: isActive ? "var(--font-weight-semibold)" : "var(--font-weight-normal)",
-                          color: isActive ? "var(--primary)" : "var(--foreground)",
-                        }}
-                      >
-                        {name}
-                      </span>
-                      {isActive && <Check size={14} style={{ color: "var(--primary)" }} />}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-        </div>
-      )}
-
       {/* Divider */}
       <div className="w-px h-6 bg-[var(--border)]" />
 
@@ -496,62 +444,6 @@ export function Header({
         </button>
       </div>
 
-      {/* Divider */}
-      <div className="w-px h-6 bg-[var(--border)]" />
-
-      {/* 4. View dropdown (replaces segmented Week/Day switch) */}
-      <div className="relative" ref={viewDropdownRef}>
-        <button
-          onClick={() => setViewDropdownOpen(!viewDropdownOpen)}
-          className="flex items-center gap-1.5 px-3 py-1.5 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--input-background)] hover:bg-[var(--muted)] transition-colors"
-        >
-          
-          <span style={{ fontSize: "var(--text-sm)", fontWeight: "var(--font-weight-semibold)", color: "var(--foreground)" }}>
-            {viewMode === "week" ? "Тиждень" : "День"}
-          </span>
-          <ChevronDown size={14} style={{ color: "var(--muted-foreground)" }} />
-        </button>
-
-        {viewDropdownOpen && (
-          <div
-            className="absolute top-full left-0 mt-1 z-50 w-[140px] rounded-[var(--radius)] border border-[var(--border)] overflow-hidden"
-            style={{
-              backgroundColor: "var(--popover)",
-              boxShadow: "var(--elevation-md)",
-            }}
-          >
-            {(["week", "day"] as const).map((mode) => {
-              const isActive = viewMode === mode;
-              return (
-                <button
-                  key={mode}
-                  className="flex items-center gap-2 w-full px-3 py-2 hover:bg-[var(--muted)] transition-colors"
-                  style={{
-                    backgroundColor: isActive ? "var(--primary-alpha-6)" : undefined,
-                  }}
-                  onClick={() => {
-                    onViewModeChange(mode);
-                    setViewDropdownOpen(false);
-                  }}
-                >
-                  <span
-                    className="flex-1 text-left"
-                    style={{
-                      fontSize: "var(--text-sm)",
-                      fontWeight: isActive ? "var(--font-weight-semibold)" : "var(--font-weight-normal)",
-                      color: isActive ? "var(--primary)" : "var(--foreground)",
-                    }}
-                  >
-                    {mode === "week" ? "Тиждень" : "День"}
-                  </span>
-                  {isActive && <Check size={14} style={{ color: "var(--primary)" }} />}
-                </button>
-              );
-            })}
-          </div>
-        )}
-      </div>
-
       {/* 5. Plan / Fact toggle — hidden for now */}
 
       {/* Spacer */}
@@ -595,7 +487,109 @@ export function Header({
             </button>
           )}
         </>
-      ) : null}
+      ) : (
+        /* ── Всі відділи mode: dept chooser ── */
+        departments.length > 0 ? (
+          <div className="relative">
+            <button
+              ref={sendButtonRef}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--input-background)] hover:bg-[var(--muted)] transition-colors"
+              onClick={handleDeptActionsClick}
+            >
+              <span style={{ fontSize: "var(--text-sm)", fontWeight: "var(--font-weight-medium)" as any, color: "var(--foreground)" }}>
+                Дії по відділах
+              </span>
+              <ChevronDown
+                size={14}
+                style={{
+                  color: "var(--muted-foreground)",
+                  transform: showDeptSendPopover ? "rotate(180deg)" : "none",
+                  transition: "transform 0.15s",
+                }}
+              />
+            </button>
+
+            {/* Dept chooser popover */}
+            {showDeptSendPopover && (
+              <div
+                ref={sendPopoverRef}
+                className="absolute top-full right-0 mt-1.5 z-50 rounded-[var(--radius)] border border-[var(--border)]"
+                style={{
+                  backgroundColor: "var(--popover)",
+                  boxShadow: "var(--elevation-md)",
+                  minWidth: 240,
+                }}
+              >
+                {/* Popover header */}
+                <div
+                  className="px-3 py-2"
+                  style={{ borderBottom: "1px solid var(--border)" }}
+                >
+                  <span style={{
+                    fontSize: "var(--text-xs)",
+                    fontWeight: "var(--font-weight-medium)" as any,
+                    color: "var(--muted-foreground)",
+                  }}>
+                    Виберіть відділ для дії
+                  </span>
+                </div>
+
+                {/* Dept list — name + status, no action buttons */}
+                <div className="max-h-[260px] overflow-y-auto py-1">
+                  {departments.map((dept, i) => {
+                    const ds = dept.scheduleStatus;
+                    // Status label + pill style
+                    const statusInfo: { label: string; color: string; bg: string } =
+                      ds === "pending"  ? { label: "На затвердженні", color: "var(--chart-3)",         bg: "var(--warning-alpha-8)" } :
+                      ds === "approved" ? { label: "Затверджено",     color: "var(--chart-2)",         bg: "var(--success-alpha-10)" } :
+                      ds === "revised"  ? { label: "Переглянуто",     color: "var(--primary)",         bg: "var(--primary-alpha-8)" } :
+                      /* draft / undefined */
+                                         { label: "Чернетка",         color: "var(--muted-foreground)", bg: "var(--muted)" };
+
+                    return (
+                      <button
+                        key={dept.id}
+                        className="flex items-center gap-2 w-full px-3 py-2 hover:bg-[var(--muted)] transition-colors"
+                        style={{
+                          borderTop: i > 0 ? "1px solid var(--border)" : undefined,
+                          border: "none",
+                          backgroundColor: "transparent",
+                          cursor: "pointer",
+                          minHeight: 38,
+                        }}
+                        onClick={() => handleDeptRowClick(dept.id)}
+                      >
+                        <span
+                          className="flex-1 text-left truncate"
+                          style={{
+                            fontSize: "var(--text-sm)",
+                            fontWeight: "var(--font-weight-normal)" as any,
+                            color: "var(--foreground)",
+                          }}
+                        >
+                          {dept.name}
+                        </span>
+                        <span
+                          className="flex-shrink-0 px-1.5 py-px rounded-full"
+                          style={{
+                            fontSize: "var(--text-2xs)",
+                            fontWeight: "var(--font-weight-medium)" as any,
+                            color: statusInfo.color,
+                            backgroundColor: statusInfo.bg,
+                            whiteSpace: "nowrap",
+                          }}
+                        >
+                          {statusInfo.label}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+        ) : null
+      )}
       </div>
 
       {/* ── Row 2: Metrics + Secondary Tools ── */}
@@ -606,56 +600,40 @@ export function Header({
         {/* Summary metrics */}
         {summaryMetrics ? (
           <div className="flex items-center gap-4">
-            <div className="flex items-center gap-1.5" title="Прогноз / Графік годин та покриття">
-              <BarChart3 size={13} style={{ color: "var(--muted-foreground)" }} />
+            {/* 1. План / Графік */}
+            <div className="flex items-center gap-1.5" title="Заплановані та графік годин за тиждень">
+              <BarChart3 size={13} style={{ color: "var(--muted-foreground)", flexShrink: 0 }} />
               <span style={{ fontSize: "var(--text-sm)", fontWeight: "var(--font-weight-normal)", color: "var(--muted-foreground)", whiteSpace: "nowrap" }}>
-                Прогноз / Графік
+                План / Графік
               </span>
               <span style={{ fontSize: "var(--text-sm)", fontWeight: "var(--font-weight-semibold)", color: "var(--foreground)", whiteSpace: "nowrap" }}>
-                {summaryMetrics.totalForecast}г
+                {summaryMetrics.totalForecast}г / {summaryMetrics.totalScheduled}г
               </span>
-              <span style={{ fontSize: "var(--text-sm)", fontWeight: "var(--font-weight-normal)", color: "var(--muted-foreground)", whiteSpace: "nowrap" }}>
-                /
-              </span>
-              <span style={{ fontSize: "var(--text-sm)", fontWeight: "var(--font-weight-semibold)", color: "var(--foreground)", whiteSpace: "nowrap" }}>
-                {summaryMetrics.totalScheduled}г
-              </span>
-              {summaryMetrics.totalForecast > 0 && (() => {
-                const pct = Math.round((summaryMetrics.totalScheduled / summaryMetrics.totalForecast) * 100);
-                return (
-                  <div className="flex items-center gap-1.5" style={{ marginLeft: 8 }}>
-                    <Target size={13} style={{ color: "var(--muted-foreground)" }} />
-                    <span style={{ fontSize: "var(--text-sm)", color: "var(--muted-foreground)", whiteSpace: "nowrap" }}>
-                      Покриття
-                    </span>
-                    <span
-                      title={`Покриття ${pct}% — графік покриває прогноз на ${pct}%`}
-                      style={{ fontSize: "var(--text-sm)", fontWeight: "var(--font-weight-semibold)" as any, color: "var(--foreground)", whiteSpace: "nowrap" }}
-                    >
-                      {pct}%
-                    </span>
-                  </div>
-                );
-              })()}
             </div>
-            {!isFact && summaryMetrics.exchangeCount > 0 && (
-              <div className="flex items-center gap-1.5" title="Зміни на біржі">
-                <ArrowLeftRight size={13} style={{ color: "var(--muted-foreground)" }} />
-                <span style={{ fontSize: "var(--text-sm)", fontWeight: "var(--font-weight-normal)", color: "var(--muted-foreground)", whiteSpace: "nowrap" }}>
-                  Біржа
-                </span>
-                <span style={{ fontSize: "var(--text-sm)", fontWeight: "var(--font-weight-semibold)", color: "var(--foreground)" }}>
-                  {summaryMetrics.exchangeCount}
-                </span>
-              </div>
-            )}
+            {/* 2. Ефективність */}
+            {summaryMetrics.totalForecast > 0 && (() => {
+              const pct = Math.round((summaryMetrics.totalScheduled / summaryMetrics.totalForecast) * 100);
+              return (
+                <div className="flex items-center gap-1.5" title={`Ефективність ${pct}% — використані години від плану`}>
+                  <TrendingUp size={13} style={{ color: "var(--muted-foreground)", flexShrink: 0 }} />
+                  <span style={{ fontSize: "var(--text-sm)", fontWeight: "var(--font-weight-normal)", color: "var(--muted-foreground)", whiteSpace: "nowrap" }}>
+                    Ефективність
+                  </span>
+                  <span style={{ fontSize: "var(--text-sm)", fontWeight: "var(--font-weight-semibold)" as any, color: "var(--foreground)", whiteSpace: "nowrap" }}>
+                    {pct}%
+                  </span>
+                </div>
+              );
+            })()}
+            {/* 3. Затверджено X/Y відділів */}
             {deptApprovalSummary && (
               <div className="flex items-center gap-1.5" title={`Затверджено відділів: ${deptApprovalSummary.approved} з ${deptApprovalSummary.total}`}>
+                <ClipboardList size={13} style={{ color: "var(--muted-foreground)", flexShrink: 0 }} />
                 <span style={{ fontSize: "var(--text-sm)", fontWeight: "var(--font-weight-normal)", color: "var(--muted-foreground)", whiteSpace: "nowrap" }}>
-                  Відділи:
+                  Затверджено
                 </span>
                 <span style={{ fontSize: "var(--text-sm)", fontWeight: "var(--font-weight-semibold)", color: "var(--foreground)", whiteSpace: "nowrap" }}>
-                  {deptApprovalSummary.approved}/{deptApprovalSummary.total} затверджено
+                  {deptApprovalSummary.approved}/{deptApprovalSummary.total} відділів
                 </span>
               </div>
             )}
@@ -862,20 +840,111 @@ export function Header({
     {/* ── Validation Modal ── */}
     {showValidationModal && (
       <ValidationModal
-        problems={problems}
-        onClose={() => setShowValidationModal(false)}
+        problems={modalProblems}
+        onClose={() => { setShowValidationModal(false); setPendingSendDeptId(null); }}
         onPublishAnyway={handleValidationPublish}
         onShowOnSchedule={() => {
           if (!issuesFilterActive) onIssuesFilterToggle?.();
           setShowValidationModal(false);
+          setPendingSendDeptId(null);
         }}
         onProblemClick={(p) => {
           onProblemClick?.(p);
           if (!issuesFilterActive) onIssuesFilterToggle?.();
           setShowValidationModal(false);
+          setPendingSendDeptId(null);
         }}
+        {...(pendingSendDeptId ? {
+          warningSubtitle: "Попередження не блокують відправку відділу",
+          publishLabel: "Відправити на затвердження",
+        } : {})}
       />
     )}
+
+    {/* ── Dept Action Modal (pending / approved depts in Всі відділи mode) ── */}
+    {showDeptActionModal && pendingSendDeptId && (() => {
+      const dept = departments.find(d => d.id === pendingSendDeptId);
+      if (!dept) return null;
+      const ds = dept.scheduleStatus;
+      const canApprove = ds === "pending";
+      const canReturn  = ds === "pending" || ds === "approved";
+      const statusLabel =
+        ds === "pending"  ? "На затвердженні" :
+        ds === "approved" ? "Затверджено" : ds ?? "Чернетка";
+      const closeModal = () => { setShowDeptActionModal(false); setPendingSendDeptId(null); };
+      return (
+        <div
+          className="fixed inset-0 z-[100] flex items-center justify-center"
+          style={{ backgroundColor: "var(--overlay)" }}
+          onClick={closeModal}
+        >
+          <div
+            className="w-full max-w-[400px] mx-4 rounded-[var(--radius)] border border-[var(--border)]"
+            style={{ backgroundColor: "var(--card)", boxShadow: "var(--elevation-lg)" }}
+            onClick={e => e.stopPropagation()}
+          >
+            {/* Header */}
+            <div className="flex items-start justify-between px-5 pt-5 pb-1">
+              <div className="flex flex-col gap-1">
+                <span style={{ fontSize: "var(--text-lg)", fontWeight: "var(--font-weight-semibold)" as any, color: "var(--foreground)" }}>
+                  {dept.name}
+                </span>
+                <span style={{ fontSize: "var(--text-sm)", color: "var(--muted-foreground)" }}>
+                  {statusLabel}
+                </span>
+              </div>
+              <button
+                className="p-1 rounded-[var(--radius-sm)] hover:bg-[var(--muted)] transition-colors flex-shrink-0"
+                style={{ border: "none", backgroundColor: "transparent", cursor: "pointer" }}
+                onClick={closeModal}
+              >
+                <X size={16} style={{ color: "var(--muted-foreground)" }} />
+              </button>
+            </div>
+            {/* Actions footer */}
+            <div className="flex items-center justify-end gap-2 px-5 pb-5 pt-4">
+              <button
+                className="px-3 py-2 rounded-[var(--radius)] hover:bg-[var(--muted)] transition-colors"
+                style={{ fontSize: "var(--text-sm)", fontWeight: "var(--font-weight-medium)" as any, color: "var(--muted-foreground)", border: "none", backgroundColor: "transparent", cursor: "pointer" }}
+                onClick={closeModal}
+              >
+                Закрити
+              </button>
+              {canReturn && (
+                <button
+                  className="flex items-center gap-1.5 px-3 py-2 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--input-background)] hover:bg-[var(--muted)] transition-colors"
+                  style={{ fontSize: "var(--text-sm)", fontWeight: "var(--font-weight-medium)" as any, color: "var(--foreground)", cursor: "pointer" }}
+                  onClick={() => {
+                    onDeptStatusChange?.(dept.id, "draft");
+                    setSnackbarText(`Графік повернуто до чернетки (${dept.name}).`);
+                    setShowSnackbar(true);
+                    closeModal();
+                  }}
+                >
+                  <RotateCcw size={13} style={{ color: "var(--muted-foreground)" }} />
+                  Повернути до чернетки
+                </button>
+              )}
+              {canApprove && (
+                <button
+                  className="flex items-center gap-1.5 px-4 py-2 rounded-[var(--radius)] hover:opacity-90 transition-opacity"
+                  style={{ fontSize: "var(--text-sm)", fontWeight: "var(--font-weight-semibold)" as any, color: "var(--background)", backgroundColor: "var(--foreground)", border: "none", cursor: "pointer" }}
+                  onClick={() => {
+                    onDeptStatusChange?.(dept.id, "approved");
+                    setSnackbarText(`Графік затверджено (${dept.name}).`);
+                    setShowSnackbar(true);
+                    closeModal();
+                  }}
+                >
+                  <Check size={13} style={{ color: "var(--background)" }} />
+                  Затвердити
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      );
+    })()}
 
     {/* ── Snackbar notification ── */}
     {showSnackbar && (

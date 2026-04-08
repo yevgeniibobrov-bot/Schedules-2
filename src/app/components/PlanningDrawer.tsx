@@ -19,9 +19,10 @@ import {
   ArrowRightLeft,
   Send,
   Sparkles,
+  Lock,
 } from "lucide-react";
 import type { ShiftData } from "./ShiftCard";
-import { hasBlockingShift } from "./ShiftCard";
+import { hasBlockingShift, ProposalTimerBadge } from "./ShiftCard";
 import type { Employee, Department } from "./WeeklyTable";
 
 // ── Types ──────────────────────────────────────────────────────────────
@@ -89,6 +90,10 @@ export interface PlanningDrawerProps {
   }) => void;
   /** Called when an existing shift is deleted from the drawer */
   onDeleteShift?: (params: { deptId: string; employeeId: string; dayIndex: number; shiftId: string }) => void;
+  /** When true, drawer opens in view-only mode — editing and saving are disabled */
+  readOnly?: boolean;
+  /** Human-readable explanation for why editing is unavailable */
+  readOnlyReason?: string;
 }
 
 // ── Helpers ────────────────────────────────────────────────────────────
@@ -627,7 +632,7 @@ function smartParseTime(raw: string): string | null {
 }
 
 /** Combobox-style time input: editable text field + scrollable dropdown list */
-function TimeInput({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+function TimeInput({ value, onChange, disabled }: { value: string; onChange: (v: string) => void; disabled?: boolean }) {
   const [open, setOpen] = React.useState(false);
   const [draft, setDraft] = React.useState(value);
   const inputRef = React.useRef<HTMLInputElement>(null);
@@ -693,6 +698,18 @@ function TimeInput({ value, onChange }: { value: string; onChange: (v: string) =
       setDropdownPos({ top: rect.bottom + 4, left: rect.left, width: rect.width });
     }
   }, [open]);
+
+  // Read-only state: render static value, no dropdown affordance
+  if (disabled) {
+    return (
+      <div style={{ width: 82 }}>
+        <div className="w-full text-center px-2 py-1 rounded-[var(--radius-sm)]"
+          style={{ fontSize: "var(--text-sm)", color: "var(--muted-foreground)", borderStyle: "solid", borderWidth: 1, borderColor: "var(--border)", backgroundColor: "var(--input-background)", opacity: 0.65, userSelect: "none" }}>
+          {value}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div ref={containerRef} className="relative" style={{ width: 82 }}>
@@ -902,6 +919,8 @@ export function PlanningDrawer({
   onCreateShift,
   onSaveShift,
   onDeleteShift,
+  readOnly = false,
+  readOnlyReason,
 }: PlanningDrawerProps) {
   const isCreateAssigned = mode === "create";
   const isCreateOpen = mode === "create-open";
@@ -1009,9 +1028,9 @@ export function PlanningDrawer({
     const planned = emp.workedHours;
     const remainingToNorm = Math.max(norm - planned, 0);
 
-    // Exchange hours this employee personally took — no data available yet
-    const exchangeHours = 0;
-    const hasExchangeData = false;
+    // Exchange hours this employee personally took
+    const exchangeHours = emp.marketplaceHours || 0;
+    const hasExchangeData = exchangeHours > 0;
 
     const totalHours = planned + exchangeHours;
     const overScheduled = planned > norm;
@@ -1372,6 +1391,19 @@ export function PlanningDrawer({
         </button>
       </div>
 
+      {/* Read-only notice — shown when editing is unavailable */}
+      {readOnly && readOnlyReason && (
+        <div
+          className="flex items-center gap-2 px-4 py-2 flex-shrink-0"
+          style={{ backgroundColor: "var(--muted)", borderBottom: "1px solid var(--border)" }}
+        >
+          <Lock size={11} style={{ color: "var(--muted-foreground)", flexShrink: 0 }} />
+          <span style={{ fontSize: "var(--text-xs)", color: "var(--muted-foreground)", lineHeight: 1.4 }}>
+            {readOnlyReason}
+          </span>
+        </div>
+      )}
+
       {/* Body */}
       <div className="flex-1 overflow-y-auto p-4 flex flex-col gap-5">
 
@@ -1404,9 +1436,18 @@ export function PlanningDrawer({
                 <StatusIcon size={15} style={{ color: iconColor, flexShrink: 0 }} />
                 <span style={{ fontSize: "var(--text-sm)", fontWeight: "var(--font-weight-semibold)", color: "var(--foreground)" }}>{title}</span>
               </div>
-              <div className="px-3 pb-3">
+              <div className="px-3 pb-3 flex flex-col gap-1.5">
                 <span style={{ fontSize: "var(--text-xs)", lineHeight: 1.4, color: "var(--muted-foreground)" }}>{desc}</span>
+                {isProposalCard && shift?.proposalSentAt != null && (
+                  <>
+                    <ProposalTimerBadge proposalSentAt={shift.proposalSentAt} />
+                    <span style={{ fontSize: "var(--text-2xs)", color: "var(--muted-foreground)", opacity: 0.65, lineHeight: 1.5 }}>
+                      Якщо працівник не відповість протягом 8 годин, зміна автоматично стане відкритою.
+                    </span>
+                  </>
+                )}
               </div>
+
               <div className="px-3 py-2 flex items-center justify-between" style={{ borderTop: "1px solid color-mix(in srgb, var(--border) 60%, transparent)" }}>
                 <div className="flex flex-col gap-0.5">
                   <span style={{ fontSize: "var(--text-xs)", fontWeight: "var(--font-weight-medium)", color: "var(--foreground)", lineHeight: 1.3 }}>
@@ -1447,8 +1488,9 @@ export function PlanningDrawer({
                       setSelectedEmpId(e.target.value);
                       if (!e.target.value) { setShiftActionStatus("standard"); }
                     }}
+                    disabled={readOnly}
                     className="w-full appearance-none px-2.5 py-1.5 pr-8 rounded-[var(--radius-sm)] bg-[var(--input-background)] outline-none focus:ring-2 focus:ring-[var(--ring)]"
-                    style={{ fontSize: "var(--text-sm)", color: selectedEmpId ? "var(--foreground)" : "var(--muted-foreground)", borderStyle: "solid", borderWidth: 1, borderTopColor: "var(--border)", borderRightColor: "var(--border)", borderBottomColor: "var(--border)", borderLeftColor: "var(--border)" }}
+                    style={{ fontSize: "var(--text-sm)", color: selectedEmpId ? "var(--foreground)" : "var(--muted-foreground)", borderStyle: "solid", borderWidth: 1, borderTopColor: "var(--border)", borderRightColor: "var(--border)", borderBottomColor: "var(--border)", borderLeftColor: "var(--border)", opacity: readOnly ? 0.65 : 1, cursor: readOnly ? "default" : undefined }}
                   >
                     <option value="">
                       {typeMode === "absence" ? "Оберіть працівника..." : "Немає (Відкрита зміна)"}
@@ -1484,7 +1526,7 @@ export function PlanningDrawer({
               </div>
 
               {/* ── Unified action cards (same pattern for Create & Edit) ── */}
-              {isShiftOrCreate && typeMode === "shift" && (() => {
+              {isShiftOrCreate && typeMode === "shift" && !readOnly && (() => {
                 // Determine which cards to show based on context
                 const isEditingMarketplace = isShiftMode && editingExchangeShift;
 
@@ -1552,8 +1594,9 @@ export function PlanningDrawer({
                       <select
                         value={absenceType}
                         onChange={(e) => setAbsenceType(e.target.value as AbsenceType)}
+                        disabled={readOnly}
                         className="w-full appearance-none px-2.5 py-1.5 pr-8 rounded-[var(--radius-sm)] bg-[var(--input-background)] outline-none focus:ring-2 focus:ring-[var(--ring)]"
-                        style={{ fontSize: "var(--text-sm)", color: "var(--foreground)", borderStyle: "solid", borderWidth: 1, borderTopColor: "var(--border)", borderRightColor: "var(--border)", borderBottomColor: "var(--border)", borderLeftColor: "var(--border)" }}
+                        style={{ fontSize: "var(--text-sm)", color: "var(--foreground)", borderStyle: "solid", borderWidth: 1, borderTopColor: "var(--border)", borderRightColor: "var(--border)", borderBottomColor: "var(--border)", borderLeftColor: "var(--border)", opacity: readOnly ? 0.65 : 1, cursor: readOnly ? "default" : undefined }}
                       >
                         <option value="vacation">Відпустка</option>
                         <option value="sick">Лікарняний</option>
@@ -1586,8 +1629,9 @@ export function PlanningDrawer({
                             setAbsenceStartDay(v);
                             if (absenceEndDay < v) setAbsenceEndDay(v);
                           }}
+                          disabled={readOnly}
                           className="w-full appearance-none px-2.5 py-1.5 pr-8 rounded-[var(--radius-sm)] bg-[var(--input-background)] outline-none focus:ring-2 focus:ring-[var(--ring)]"
-                          style={{ fontSize: "var(--text-sm)", color: "var(--foreground)", borderStyle: "solid", borderWidth: 1, borderTopColor: "var(--border)", borderRightColor: "var(--border)", borderBottomColor: "var(--border)", borderLeftColor: "var(--border)" }}
+                          style={{ fontSize: "var(--text-sm)", color: "var(--foreground)", borderStyle: "solid", borderWidth: 1, borderTopColor: "var(--border)", borderRightColor: "var(--border)", borderBottomColor: "var(--border)", borderLeftColor: "var(--border)", opacity: readOnly ? 0.65 : 1, cursor: readOnly ? "default" : undefined }}
                         >
                           {DAY_LABELS.map((d, i) => <option key={i} value={i}>{d}</option>)}
                         </select>
@@ -1601,8 +1645,9 @@ export function PlanningDrawer({
                         <select
                           value={absenceEndDay}
                           onChange={(e) => setAbsenceEndDay(Number(e.target.value))}
+                          disabled={readOnly}
                           className="w-full appearance-none px-2.5 py-1.5 pr-8 rounded-[var(--radius-sm)] bg-[var(--input-background)] outline-none focus:ring-2 focus:ring-[var(--ring)]"
-                          style={{ fontSize: "var(--text-sm)", color: "var(--foreground)", borderStyle: "solid", borderWidth: 1, borderTopColor: "var(--border)", borderRightColor: "var(--border)", borderBottomColor: "var(--border)", borderLeftColor: "var(--border)" }}
+                          style={{ fontSize: "var(--text-sm)", color: "var(--foreground)", borderStyle: "solid", borderWidth: 1, borderTopColor: "var(--border)", borderRightColor: "var(--border)", borderBottomColor: "var(--border)", borderLeftColor: "var(--border)", opacity: readOnly ? 0.65 : 1, cursor: readOnly ? "default" : undefined }}
                         >
                           {DAY_LABELS.map((d, i) => <option key={i} value={i} disabled={i < absenceStartDay}>{d}</option>)}
                         </select>
@@ -1630,8 +1675,9 @@ export function PlanningDrawer({
                       <span style={{ fontSize: "var(--text-2xs)", fontWeight: "var(--font-weight-medium)", color: "var(--muted-foreground)" }}>Відділ</span>
                       <div className="relative">
                         <select value={selectedDeptId} onChange={(e) => setSelectedDeptId(e.target.value)}
+                          disabled={readOnly}
                           className="w-full appearance-none px-2.5 py-1.5 pr-8 rounded-[var(--radius-sm)] bg-[var(--input-background)] outline-none focus:ring-2 focus:ring-[var(--ring)]"
-                          style={{ fontSize: "var(--text-sm)", color: "var(--foreground)", borderStyle: "solid", borderWidth: 1, borderTopColor: "var(--border)", borderRightColor: "var(--border)", borderBottomColor: "var(--border)", borderLeftColor: "var(--border)" }}
+                          style={{ fontSize: "var(--text-sm)", color: "var(--foreground)", borderStyle: "solid", borderWidth: 1, borderTopColor: "var(--border)", borderRightColor: "var(--border)", borderBottomColor: "var(--border)", borderLeftColor: "var(--border)", opacity: readOnly ? 0.65 : 1, cursor: readOnly ? "default" : undefined }}
                         >
                           {allDepartments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
                         </select>
@@ -1660,6 +1706,7 @@ export function PlanningDrawer({
             }
             return sum;
           }, 0);
+          const fmtN = (h: number) => h % 1 === 0 ? `${h}` : h.toFixed(1);
 
           return (
           <div className="contents">
@@ -1704,32 +1751,32 @@ export function PlanningDrawer({
             {/* ── B. Monthly Hours Balance ────────────────────── */}
             <div className="flex flex-col gap-2">
               {/* Level 1: Section title */}
-              <label style={{ fontSize: "var(--text-sm)", fontWeight: "var(--font-weight-semibold)" as any, color: "var(--foreground)" }}>Баланс годин (місяць)</label>
+              <label style={{ fontSize: "var(--text-sm)", fontWeight: "var(--font-weight-semibold)" as any, color: "var(--foreground)" }}>Основний графік (місяць)</label>
 
               {!wl.isCrossMonth ? (
                 <div className="flex flex-col gap-1.5 rounded-[var(--radius)] px-3 py-2.5" style={{ backgroundColor: "var(--muted)" }}>
                   <div className="flex items-center justify-between">
                     <span style={{ fontSize: "var(--text-xs)", fontWeight: "var(--font-weight-normal)" as any, color: "var(--muted-foreground)" }}>Норма</span>
-                    <span style={{ fontSize: "var(--text-xs)", fontWeight: "var(--font-weight-semibold)" as any, color: "var(--foreground)" }}>{employee.monthlyNorm}г</span>
+                    <span style={{ fontSize: "var(--text-xs)", fontWeight: "var(--font-weight-medium)" as any, color: "var(--foreground)" }}>{employee.monthlyNorm}г</span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span style={{ fontSize: "var(--text-xs)", fontWeight: "var(--font-weight-normal)" as any, color: "var(--muted-foreground)" }}>Відпрацьовано</span>
+                    <span style={{ fontSize: "var(--text-xs)", fontWeight: "var(--font-weight-medium)" as any, color: "var(--foreground)" }}>{fmtN(wl.workedHoursPast)}г</span>
                   </div>
                   <div className="flex items-center justify-between">
                     <span style={{ fontSize: "var(--text-xs)", fontWeight: "var(--font-weight-normal)" as any, color: "var(--muted-foreground)" }}>Заплановано</span>
-                    <span style={{ fontSize: "var(--text-xs)", fontWeight: "var(--font-weight-semibold)" as any, color: "var(--foreground)" }}>{employee.workedHours}г</span>
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <span style={{ fontSize: "var(--text-xs)", fontWeight: "var(--font-weight-normal)" as any, color: "var(--muted-foreground)" }}>Факт</span>
-                    <span style={{ fontSize: "var(--text-xs)", fontWeight: "var(--font-weight-medium)" as any, color: "var(--foreground)" }}>{wl.workedHoursPast.toFixed(1)}г</span>
+                    <span style={{ fontSize: "var(--text-xs)", fontWeight: "var(--font-weight-medium)" as any, color: "var(--foreground)" }}>{employee.workedHours}г</span>
                   </div>
                   <div className="flex items-center justify-between">
                     <span style={{ fontSize: "var(--text-xs)", fontWeight: "var(--font-weight-normal)" as any, color: "var(--muted-foreground)" }}>Відсутності</span>
-                    <span style={{ fontSize: "var(--text-xs)", fontWeight: "var(--font-weight-medium)" as any, color: wl.absenceHours > 0 ? "var(--chart-3)" : "var(--foreground)" }}>{wl.absenceHours.toFixed(1)}г</span>
+                    <span style={{ fontSize: "var(--text-xs)", fontWeight: "var(--font-weight-medium)" as any, color: wl.absenceHours > 0 ? "var(--chart-3)" : "var(--foreground)" }}>{fmtN(wl.absenceHours)}г</span>
                   </div>
 
                   {/* Залишок до норми */}
                   <div className="flex items-center justify-between pt-1" style={{ borderTopWidth: 1, borderTopStyle: "solid", borderTopColor: "var(--border)" }}>
-                    <span style={{ fontSize: "var(--text-xs)", fontWeight: "var(--font-weight-medium)" as any, color: wl.overScheduled ? "var(--destructive)" : "var(--chart-2)" }}>Залишок до норми</span>
+                    <span style={{ fontSize: "var(--text-xs)", fontWeight: "var(--font-weight-semibold)" as any, color: wl.overScheduled ? "var(--destructive)" : "var(--chart-2)" }}>Залишок до норми</span>
                     <span style={{ fontSize: "var(--text-xs)", fontWeight: "var(--font-weight-semibold)" as any, color: wl.overScheduled ? "var(--destructive)" : "var(--chart-2)" }}>
-                      {wl.overScheduled ? `−${wl.overtimeHours.toFixed(1)}г` : `${wl.remainingToNorm.toFixed(1)}г`}
+                      {wl.overScheduled ? `−${fmtN(wl.overtimeHours)}г` : `${fmtN(wl.remainingToNorm)}г`}
                     </span>
                   </div>
 
@@ -1739,12 +1786,12 @@ export function PlanningDrawer({
                       <div className="flex items-center gap-1.5">
                         <AlertTriangle size={11} style={{ color: "var(--destructive)" }} />
                         <span style={{ fontSize: "var(--text-2xs)", fontWeight: "var(--font-weight-semibold)" as any, color: "var(--destructive)" }}>
-                          Перевищення норми на {wl.overtimeHours.toFixed(1)}г
+                          Перевищення норми на {fmtN(wl.overtimeHours)}г
                         </span>
                       </div>
                       {!wl.overHard && wl.allowanceLeft > 0 && (
                         <span style={{ fontSize: "var(--text-2xs)", fontWeight: "var(--font-weight-normal)" as any, color: "var(--chart-3)", paddingLeft: 17 }}>
-                          Допустимо ще {wl.allowanceLeft.toFixed(1)}г
+                          Допустимо ще {fmtN(wl.allowanceLeft)}г
                         </span>
                       )}
                     </div>
@@ -1757,11 +1804,11 @@ export function PlanningDrawer({
                       <span style={{ fontSize: "var(--text-xs)", fontWeight: "var(--font-weight-semibold)" as any, color: "var(--primary)" }}>{mb.label}</span>
                       <div className="flex items-center justify-between">
                         <span style={{ fontSize: "var(--text-xs)", fontWeight: "var(--font-weight-normal)" as any, color: "var(--muted-foreground)" }}>Норма</span>
-                        <span style={{ fontSize: "var(--text-xs)", fontWeight: "var(--font-weight-semibold)" as any, color: "var(--foreground)" }}>{mb.norm}г</span>
+                        <span style={{ fontSize: "var(--text-xs)", fontWeight: "var(--font-weight-medium)" as any, color: "var(--foreground)" }}>{mb.norm}г</span>
                       </div>
                       <div className="flex items-center justify-between">
-                        <span style={{ fontSize: "var(--text-xs)", fontWeight: "var(--font-weight-normal)" as any, color: "var(--muted-foreground)" }}>Заплановано</span>
-                        <span style={{ fontSize: "var(--text-xs)", fontWeight: "var(--font-weight-semibold)" as any, color: "var(--foreground)" }}>{mb.hours.toFixed(1)}г</span>
+                        <span style={{ fontSize: "var(--text-xs)", fontWeight: "var(--font-weight-normal)" as any, color: "var(--muted-foreground)" }}>План</span>
+                        <span style={{ fontSize: "var(--text-xs)", fontWeight: "var(--font-weight-medium)" as any, color: "var(--foreground)" }}>{fmtN(mb.hours)}г</span>
                       </div>
                     </div>
                   ))}
@@ -1771,17 +1818,25 @@ export function PlanningDrawer({
 
             {/* ── C. Total Workload ───────────────────────────── */}
             <div className="flex flex-col gap-1.5">
-              <div className="flex items-center gap-1.5">
-                <label style={{ fontSize: "var(--text-sm)", fontWeight: "var(--font-weight-semibold)" as any, color: "var(--foreground)" }}>Загальне навантаження</label>
-                <span style={{ fontSize: "var(--text-2xs)", fontWeight: "var(--font-weight-normal)" as any, color: "var(--muted-foreground)" }}>(з урахуванням біржі змін)</span>
-              </div>
-              <div className="flex items-center justify-between rounded-[var(--radius)] px-3 py-2.5" style={{ backgroundColor: "var(--muted)" }}>
-                <span style={{ fontSize: "var(--text-xs)", fontWeight: "var(--font-weight-normal)" as any, color: "var(--muted-foreground)" }}>
-                  Ліміт працівника
-                </span>
-                <span style={{ fontSize: "var(--text-sm)", fontWeight: "var(--font-weight-semibold)" as any, color: "var(--foreground)" }}>
-                  {wl.totalHours.toFixed(1)} / 250г
-                </span>
+              <label style={{ fontSize: "var(--text-sm)", fontWeight: "var(--font-weight-semibold)" as any, color: "var(--foreground)" }}>Загальне навантаження</label>
+              <div className="flex flex-col rounded-[var(--radius)] overflow-hidden" style={{ backgroundColor: "var(--muted)" }}>
+                <div className="flex items-center justify-between px-3 py-2">
+                  <span style={{ fontSize: "var(--text-xs)", fontWeight: "var(--font-weight-normal)" as any, color: "var(--muted-foreground)" }}>
+                    Ліміт працівника
+                  </span>
+                  <span style={{ fontSize: "var(--text-sm)", fontWeight: "var(--font-weight-semibold)" as any, color: "var(--foreground)" }}>
+                    {fmtN(wl.totalHours)} / 250г
+                  </span>
+                </div>
+                {wl.exchangeHours > 0 && (
+                  <div className="flex items-center justify-between px-3 pb-1.5">
+                    <span style={{ fontSize: "var(--text-2xs)", fontWeight: "var(--font-weight-normal)" as any, color: "var(--muted-foreground)" }}>з них біржа змін</span>
+                    <span className="inline-flex items-center gap-0.5" style={{ color: "var(--chart-5)" }}>
+                      <span style={{ fontSize: "var(--text-2xs)", fontWeight: "var(--font-weight-normal)" as any }}>+{fmtN(wl.exchangeHours)}г</span>
+                      <ArrowRightLeft size={9} style={{ flexShrink: 0 }} />
+                    </span>
+                  </div>
+                )}
               </div>
             </div>
 
@@ -1792,16 +1847,22 @@ export function PlanningDrawer({
               <div className="flex flex-col gap-1.5 rounded-[var(--radius)] px-3 py-2.5" style={{ backgroundColor: "var(--muted)" }}>
                 <div className="flex items-center justify-between">
                   <span style={{ fontSize: "var(--text-xs)", fontWeight: "var(--font-weight-normal)" as any, color: "var(--muted-foreground)" }}>Зміни</span>
-                  <span style={{ fontSize: "var(--text-xs)", fontWeight: "var(--font-weight-semibold)" as any, color: "var(--foreground)" }}>{weekShiftCount}</span>
+                  <span style={{ fontSize: "var(--text-xs)", fontWeight: "var(--font-weight-medium)" as any, color: "var(--foreground)" }}>{weekShiftCount}</span>
                 </div>
                 <div className="flex items-center justify-between">
                   <span style={{ fontSize: "var(--text-xs)", fontWeight: "var(--font-weight-normal)" as any, color: "var(--muted-foreground)" }}>Заплановані години</span>
-                  <span style={{ fontSize: "var(--text-xs)", fontWeight: "var(--font-weight-semibold)" as any, color: "var(--foreground)" }}>{weekHours.toFixed(1)}г</span>
+                  <span style={{ fontSize: "var(--text-xs)", fontWeight: "var(--font-weight-medium)" as any, color: "var(--foreground)" }}>{fmtN(weekHours)}г</span>
                 </div>
                 <div className="flex items-center justify-between">
                   <span style={{ fontSize: "var(--text-xs)", fontWeight: "var(--font-weight-normal)" as any, color: "var(--muted-foreground)" }}>Фактичні години</span>
-                  <span style={{ fontSize: "var(--text-xs)", fontWeight: "var(--font-weight-semibold)" as any, color: "var(--foreground)" }}>{wl.workedHoursPast.toFixed(1)}г</span>
+                  <span style={{ fontSize: "var(--text-xs)", fontWeight: "var(--font-weight-medium)" as any, color: "var(--foreground)" }}>{fmtN(wl.workedHoursPast)}г</span>
                 </div>
+                {wl.exchangeHours > 0 && (
+                  <div className="flex items-center justify-between">
+                    <span style={{ fontSize: "var(--text-xs)", fontWeight: "var(--font-weight-normal)" as any, color: "var(--muted-foreground)" }}>Біржа змін</span>
+                    <span style={{ fontSize: "var(--text-xs)", fontWeight: "var(--font-weight-medium)" as any, color: "var(--chart-5)" }}>+{fmtN(wl.exchangeHours)}г</span>
+                  </div>
+                )}
               </div>
             </div>
           </div>
@@ -1831,63 +1892,38 @@ export function PlanningDrawer({
                   <div key={block.id} className="rounded-[var(--radius)] overflow-hidden transition-colors" style={{ borderStyle: "solid", borderWidth: 1.5, borderTopColor: borderClr, borderRightColor: borderClr, borderBottomColor: borderClr, borderLeftColor: borderClr }}>
                     <div className="flex items-center gap-2 px-3 py-2 bg-[var(--muted)]">
                       <span style={{ fontSize: "var(--text-xs)", fontWeight: "var(--font-weight-semibold)", color: "var(--muted-foreground)", width: 20, textAlign: "center" }}>{idx + 1}</span>
-                      <TimeInput value={block.start} onChange={(v) => updateBlock(block.id, "start", v)} />
+                      <TimeInput value={block.start} onChange={(v) => updateBlock(block.id, "start", v)} disabled={readOnly} />
                       <span style={{ fontSize: "var(--text-sm)", color: "var(--muted-foreground)" }}>–</span>
-                      <TimeInput value={block.end} onChange={(v) => updateBlock(block.id, "end", v)} />
+                      <TimeInput value={block.end} onChange={(v) => updateBlock(block.id, "end", v)} disabled={readOnly} />
                       <span className="ml-auto px-1.5 py-0.5 rounded-[var(--radius-sm)]"
                         style={{ fontSize: "var(--text-xs)", fontWeight: "var(--font-weight-semibold)", color: "var(--primary)", backgroundColor: "var(--primary-alpha-10)" }}>
                         {fmtDuration(dur)}
                       </span>
-                      <button onClick={() => removeBlock(block.id)} className="p-1 rounded-[var(--radius-sm)] hover:bg-[var(--border)] transition-colors" style={{ cursor: "pointer" }}>
-                        <Trash2 size={14} style={{ color: "var(--muted-foreground)" }} />
-                      </button>
+                      {!readOnly && (
+                        <button onClick={() => removeBlock(block.id)} className="p-1 rounded-[var(--radius-sm)] hover:bg-[var(--border)] transition-colors" style={{ cursor: "pointer" }}>
+                          <Trash2 size={14} style={{ color: "var(--muted-foreground)" }} />
+                        </button>
+                      )}
                     </div>
                     <div className="px-3 py-2 flex items-center gap-2">
                       <span style={{ fontSize: "var(--text-sm)", fontWeight: "var(--font-weight-medium)", color: "var(--muted-foreground)", whiteSpace: "nowrap" }}>Дільниця</span>
                       <div className="relative flex-1">
                         <select value={block.unit} onChange={(e) => updateBlock(block.id, "unit", e.target.value)}
+                          disabled={readOnly}
                           className="w-full appearance-none px-2.5 py-1.5 pr-8 rounded-[var(--radius-sm)] bg-[var(--input-background)] outline-none focus:ring-2 focus:ring-[var(--ring)]"
-                          style={{ fontSize: "var(--text-sm)", color: "var(--foreground)", borderStyle: "solid", borderWidth: 1, borderTopColor: "var(--border)", borderRightColor: "var(--border)", borderBottomColor: "var(--border)", borderLeftColor: "var(--border)" }}
+                          style={{ fontSize: "var(--text-sm)", color: "var(--foreground)", borderStyle: "solid", borderWidth: 1, borderTopColor: "var(--border)", borderRightColor: "var(--border)", borderBottomColor: "var(--border)", borderLeftColor: "var(--border)", opacity: readOnly ? 0.65 : 1, cursor: readOnly ? "default" : undefined }}
                         >
                           <option value="">Оберіть дільницю...</option>
                           {availableUnits.map((u) => <option key={u} value={u}>{u}</option>)}
                         </select>
-                        <ChevronDown size={14} className="absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none" style={{ color: "var(--muted-foreground)" }} />
+                        {!readOnly && <ChevronDown size={14} className="absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none" style={{ color: "var(--muted-foreground)" }} />}
                       </div>
                     </div>
 
-                    {block.unit && (unitRecommendations[block.unit] || []).length > 0 && (
-                      <div className="px-3 py-1.5 flex items-center gap-1.5 flex-wrap" style={{ borderTopWidth: 1, borderTopStyle: "solid", borderTopColor: "var(--border)" }}>
-                        <Sparkles size={10} className="flex-shrink-0" style={{ color: "var(--muted-foreground)" }} />
-                        <span style={{ fontSize: "var(--text-2xs)", fontWeight: "var(--font-weight-medium)", color: "var(--muted-foreground)", whiteSpace: "nowrap" }}>Рекомендації:</span>
-                        {(unitRecommendations[block.unit] || []).map((rec) => {
-                          const isActive = block.start === rec.start && block.end === rec.end;
-                          return (
-                            <button
-                              key={rec.label}
-                              onClick={() => {
-                                setTimeBlocks((prev) => prev.map((b) =>
-                                  b.id === block.id ? { ...b, start: rec.start, end: rec.end } : b
-                                ));
-                              }}
-                              className="px-1.5 py-0.5 rounded-[var(--radius-sm)] transition-colors"
-                              style={{
-                                fontSize: "var(--text-2xs)",
-                                fontWeight: isActive ? "var(--font-weight-semibold)" : "var(--font-weight-medium)",
-                                color: isActive ? "var(--background)" : "var(--primary)",
-                                backgroundColor: isActive ? "var(--primary)" : "var(--primary-alpha-10)",
-                                cursor: "pointer",
-                                whiteSpace: "nowrap",
-                              }}
-                            >
-                              {rec.label}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    )}
+                    {/* Recommendations — hidden for now */}
 
-                    {bv && bv.messages.length > 0 && (
+                    {/* Validation messages — only shown when not read-only */}
+                    {!readOnly && bv && bv.messages.length > 0 && (
                       <div className="px-3 py-1.5 flex flex-col gap-0.5" style={{ borderTopWidth: 1, borderTopStyle: "solid", borderTopColor: borderClr, backgroundColor: bv.severity === "error" ? "var(--destructive-alpha-4)" : "var(--warning-alpha-4)" }}>
                         {bv.messages.map((msg, mi) => (
                           <div key={mi} className="flex items-start gap-1.5">
@@ -1902,12 +1938,14 @@ export function PlanningDrawer({
                   </div>
                 );
               })}
-              <button onClick={addBlock}
-                className="w-full py-2 flex items-center justify-center gap-1.5 rounded-[var(--radius-sm)] border-dashed hover:bg-[var(--muted)] transition-colors"
-                style={{ fontSize: "var(--text-sm)", fontWeight: "var(--font-weight-medium)", color: "var(--primary)", cursor: "pointer", borderStyle: "dashed", borderWidth: 1, borderTopColor: "var(--border)", borderRightColor: "var(--border)", borderBottomColor: "var(--border)", borderLeftColor: "var(--border)" }}
-              >
-                <Plus size={14} /> Додати частину
-              </button>
+              {!readOnly && (
+                <button onClick={addBlock}
+                  className="w-full py-2 flex items-center justify-center gap-1.5 rounded-[var(--radius-sm)] border-dashed hover:bg-[var(--muted)] transition-colors"
+                  style={{ fontSize: "var(--text-sm)", fontWeight: "var(--font-weight-medium)", color: "var(--primary)", cursor: "pointer", borderStyle: "dashed", borderWidth: 1, borderTopColor: "var(--border)", borderRightColor: "var(--border)", borderBottomColor: "var(--border)", borderLeftColor: "var(--border)" }}
+                >
+                  <Plus size={14} /> Додати частину
+                </button>
+              )}
             </div>
 
             {/* Internal divider */}
@@ -1939,59 +1977,56 @@ export function PlanningDrawer({
                         <select
                           value={brk.durationMin}
                           onChange={(e) => updateBreakDuration(brk.id, Number(e.target.value))}
+                          disabled={readOnly}
                           className="appearance-none px-2 py-1 pr-6 rounded-[var(--radius-sm)] bg-[var(--input-background)] outline-none focus:ring-2 focus:ring-[var(--ring)]"
-                          style={{ fontSize: "var(--text-sm)", fontWeight: "var(--font-weight-medium)" as any, color: "var(--foreground)", borderStyle: "solid", borderWidth: 1, borderTopColor: "var(--border)", borderRightColor: "var(--border)", borderBottomColor: "var(--border)", borderLeftColor: "var(--border)", width: 80 }}
+                          style={{ fontSize: "var(--text-sm)", fontWeight: "var(--font-weight-medium)" as any, color: "var(--foreground)", borderStyle: "solid", borderWidth: 1, borderTopColor: "var(--border)", borderRightColor: "var(--border)", borderBottomColor: "var(--border)", borderLeftColor: "var(--border)", width: 80, opacity: readOnly ? 0.65 : 1, cursor: readOnly ? "default" : undefined }}
                         >
                           <option value={30}>30 хв</option>
                           <option value={60}>60 хв</option>
                           <option value={90}>90 хв</option>
                           <option value={120}>120 хв</option>
                         </select>
-                        <ChevronDown size={12} className="absolute right-1.5 top-1/2 -translate-y-1/2 pointer-events-none" style={{ color: "var(--muted-foreground)" }} />
+                        {!readOnly && <ChevronDown size={12} className="absolute right-1.5 top-1/2 -translate-y-1/2 pointer-events-none" style={{ color: "var(--muted-foreground)" }} />}
                       </div>
 
                       {/* Start time */}
-                      <TimeInput value={brk.startTime} onChange={(v) => updateBreakStart(brk.id, v)} />
+                      <TimeInput value={brk.startTime} onChange={(v) => updateBreakStart(brk.id, v)} disabled={readOnly} />
 
                       <span className="flex-1" />
 
-                      {/* Delete */}
-                      <button onClick={() => removeBreak(brk.id)} className="p-1 rounded-[var(--radius-sm)] hover:bg-[var(--border)] transition-colors" style={{ cursor: "pointer" }}>
-                        <Trash2 size={13} style={{ color: "var(--muted-foreground)" }} />
-                      </button>
+                      {/* Delete — hidden in read-only mode */}
+                      {!readOnly && (
+                        <button onClick={() => removeBreak(brk.id)} className="p-1 rounded-[var(--radius-sm)] hover:bg-[var(--border)] transition-colors" style={{ cursor: "pointer" }}>
+                          <Trash2 size={13} style={{ color: "var(--muted-foreground)" }} />
+                        </button>
+                      )}
                     </div>
                   ))}
                 </div>
               )}
 
-              {/* Quick add buttons (spec #8: no duplicated + in text) */}
-              <div className="flex items-center gap-2">
-                <button
-                  onClick={() => addBreak(30)}
-                  className="flex items-center gap-1 px-2.5 py-1.5 rounded-[var(--radius-sm)] hover:bg-[var(--muted)] transition-colors"
-                  style={{ fontSize: "var(--text-sm)", fontWeight: "var(--font-weight-medium)" as any, color: "var(--primary)", cursor: "pointer", borderStyle: "dashed", borderWidth: 1, borderTopColor: "var(--border)", borderRightColor: "var(--border)", borderBottomColor: "var(--border)", borderLeftColor: "var(--border)" }}
-                >
-                  <Plus size={13} /> 30 хв
-                </button>
-                <button
-                  onClick={() => addBreak(60)}
-                  className="flex items-center gap-1 px-2.5 py-1.5 rounded-[var(--radius-sm)] hover:bg-[var(--muted)] transition-colors"
-                  style={{ fontSize: "var(--text-sm)", fontWeight: "var(--font-weight-medium)" as any, color: "var(--primary)", cursor: "pointer", borderStyle: "dashed", borderWidth: 1, borderTopColor: "var(--border)", borderRightColor: "var(--border)", borderBottomColor: "var(--border)", borderLeftColor: "var(--border)" }}
-                >
-                  <Plus size={13} /> 60 хв
-                </button>
-              </div>
+              {/* Quick add buttons — hidden in read-only mode */}
+              {!readOnly && (
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={() => addBreak(30)}
+                    className="flex items-center gap-1 px-2.5 py-1.5 rounded-[var(--radius-sm)] hover:bg-[var(--muted)] transition-colors"
+                    style={{ fontSize: "var(--text-sm)", fontWeight: "var(--font-weight-medium)" as any, color: "var(--primary)", cursor: "pointer", borderStyle: "dashed", borderWidth: 1, borderTopColor: "var(--border)", borderRightColor: "var(--border)", borderBottomColor: "var(--border)", borderLeftColor: "var(--border)" }}
+                  >
+                    <Plus size={13} /> 30 хв
+                  </button>
+                  <button
+                    onClick={() => addBreak(60)}
+                    className="flex items-center gap-1 px-2.5 py-1.5 rounded-[var(--radius-sm)] hover:bg-[var(--muted)] transition-colors"
+                    style={{ fontSize: "var(--text-sm)", fontWeight: "var(--font-weight-medium)" as any, color: "var(--primary)", cursor: "pointer", borderStyle: "dashed", borderWidth: 1, borderTopColor: "var(--border)", borderRightColor: "var(--border)", borderBottomColor: "var(--border)", borderLeftColor: "var(--border)" }}
+                  >
+                    <Plus size={13} /> 60 хв
+                  </button>
+                </div>
+              )}
             </div>
 
-            {/* ── Timeline (visual preview) ── */}
-            {timeBlocks.length > 0 && (
-              <div className="contents">
-                <div className="h-px bg-[var(--border)]" />
-                <div className="p-3">
-                  <ShiftTimeline timeBlocks={timeBlocks} breakState={breakState} colorMap={shiftColorMap} breakEntries={breakEntries} />
-                </div>
-              </div>
-            )}
+            {/* ── Timeline (visual preview) — hidden for now ── */}
 
             </div>{/* end cohesive block */}
 
@@ -1999,7 +2034,7 @@ export function PlanningDrawer({
         )}
 
         {/* ═══ Validation (both shift and absence) ═══════════════════ */}
-        {isShiftOrCreate && (
+        {isShiftOrCreate && !readOnly && (
           <div className="contents">
             <SectionDivider />
             <div className="flex flex-col gap-2">
@@ -2024,10 +2059,11 @@ export function PlanningDrawer({
         )}
       </div>
 
-      {/* Footer — only two buttons: Скасувати / Створити */}
+      {/* Footer — Закрити (read-only) or Скасувати / Зберегти (edit) */}
       {isShiftOrCreate && (
         <div className="px-4 py-3" style={{ borderTopWidth: 1, borderTopStyle: "solid", borderTopColor: "var(--border)" }}>
-          {isShiftMode && !isAnyCreate && onDeleteShift && shift && (
+          {/* Delete button — hidden in read-only mode */}
+          {!readOnly && isShiftMode && !isAnyCreate && onDeleteShift && shift && (
             <button
               onClick={() => {
                 onDeleteShift({
@@ -2063,6 +2099,17 @@ export function PlanningDrawer({
             </button>
           )}
         <div className="flex items-center gap-2">
+          {readOnly ? (
+            /* Read-only mode: single close button, full width */
+            <button
+              onClick={onClose}
+              className="flex-1 py-2 rounded-[var(--radius)] bg-[var(--input-background)] hover:bg-[var(--muted)] transition-colors"
+              style={{ fontSize: "var(--text-sm)", fontWeight: "var(--font-weight-medium)" as any, color: "var(--foreground)", cursor: "pointer", borderStyle: "solid", borderWidth: 1, borderColor: "var(--border)" }}
+            >
+              Закрити
+            </button>
+          ) : (
+            <>
           <button onClick={onClose}
             className="px-4 py-2 rounded-[var(--radius)] bg-[var(--input-background)] hover:bg-[var(--muted)] transition-colors"
             style={{ fontSize: "var(--text-sm)", fontWeight: "var(--font-weight-medium)" as any, color: "var(--foreground)", cursor: "pointer", borderStyle: "solid", borderWidth: 1, borderTopColor: "var(--border)", borderRightColor: "var(--border)", borderBottomColor: "var(--border)", borderLeftColor: "var(--border)" }}
@@ -2159,6 +2206,8 @@ export function PlanningDrawer({
               primaryButtonLabel
             )}
           </button>
+            </>
+          )}
         </div>
         </div>
       )}
