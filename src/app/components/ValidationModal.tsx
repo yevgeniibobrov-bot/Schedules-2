@@ -52,6 +52,10 @@ interface ValidationModalProps {
   onPublishAnyway: () => void;
   onShowOnSchedule: () => void;
   onProblemClick: (problem: ValidationProblem) => void;
+  /** Override the warnings-only subtitle line */
+  warningSubtitle?: string;
+  /** Override the publish CTA label */
+  publishLabel?: string;
 }
 
 export function ValidationModal({
@@ -60,6 +64,8 @@ export function ValidationModal({
   onPublishAnyway,
   onShowOnSchedule,
   onProblemClick,
+  warningSubtitle,
+  publishLabel,
 }: ValidationModalProps) {
   const errorProblems = useMemo(() => problems.filter((p) => p.severity === "error"), [problems]);
   const warningProblems = useMemo(() => problems.filter((p) => p.severity === "warning"), [problems]);
@@ -424,7 +430,7 @@ export function ValidationModal({
                   color: "var(--muted-foreground)",
                 }}
               >
-                Попередження не блокують відправку графіку
+                {warningSubtitle ?? "Попередження не блокують відправку графіку"}
               </span>
             </div>
           </div>
@@ -497,7 +503,7 @@ export function ValidationModal({
               onClick={onPublishAnyway}
             >
               <Send size={14} style={{ color: "var(--primary-foreground)" }} />
-              Відправити все одно
+              {publishLabel ?? "Відправити все одно"}
             </button>
           </div>
         </div>

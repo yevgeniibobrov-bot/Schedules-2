@@ -497,7 +497,7 @@ export function Header({
               onClick={handleDeptActionsClick}
             >
               <span style={{ fontSize: "var(--text-sm)", fontWeight: "var(--font-weight-medium)" as any, color: "var(--foreground)" }}>
-                Вибрати відділ
+                Дії по відділах
               </span>
               <ChevronDown
                 size={14}
@@ -527,12 +527,10 @@ export function Header({
                 >
                   <span style={{
                     fontSize: "var(--text-xs)",
-                    fontWeight: "var(--font-weight-semibold)" as any,
+                    fontWeight: "var(--font-weight-medium)" as any,
                     color: "var(--muted-foreground)",
-                    textTransform: "uppercase" as any,
-                    letterSpacing: "0.04em",
                   }}>
-                    Оберіть відділ
+                    Виберіть відділ для дії
                   </span>
                 </div>
 
@@ -856,6 +854,10 @@ export function Header({
           setShowValidationModal(false);
           setPendingSendDeptId(null);
         }}
+        {...(pendingSendDeptId ? {
+          warningSubtitle: "Попередження не блокують відправку відділу",
+          publishLabel: "Відправити на затвердження",
+        } : {})}
       />
     )}
 
